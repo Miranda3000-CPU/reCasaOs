@@ -1,6 +1,6 @@
 {
-  "name": "ReCasaOS",
-  "description": "Painel Android de controle e monitoramento de servidores ReCasaOS e containers Docker via LAN, Tailscale ou HTTPS.",
+  "name": "ReCasaOS Client",
+  "description": "Independent Android client for ReCasaOS and CasaOS servers featuring live telemetry, S.M.A.R.T. disk diagnostics, Docker container controls, logs, and Compose YAML editing.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

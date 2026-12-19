@@ -127,7 +127,7 @@ fun OnboardingScreen(
         ) {
             Image(
                 painter = painterResource(id = R.drawable.img_server_hero_1797697879705),
-                contentDescription = "Ilustração do servidor ReCasaOS",
+                contentDescription = stringResource(R.string.cd_hero_illustration),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
@@ -436,7 +436,7 @@ fun TwoStepServerForm(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Servidor alcançável · ${addressCheck.latencyMs} ms",
+                    text = stringResource(R.string.server_reachable_fmt, addressCheck.latencyMs),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
@@ -487,13 +487,13 @@ fun TwoStepServerForm(
                 onValueChange = onPasswordChange,
                 label = {
                     Text(
-                        if (isEditing) "${stringResource(R.string.field_password)} (opcional)"
+                        if (isEditing) stringResource(R.string.field_password_optional, stringResource(R.string.field_password))
                         else stringResource(R.string.field_password)
                     )
                 },
                 placeholder = {
                     Text(
-                        if (isEditing) "Deixe em branco para manter a senha atual"
+                        if (isEditing) stringResource(R.string.field_password_keep_hint)
                         else stringResource(R.string.field_password_hint)
                     )
                 },
@@ -502,7 +502,9 @@ fun TwoStepServerForm(
                     IconButton(onClick = { passwordVisible = !passwordVisible }) {
                         Icon(
                             imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                            contentDescription = if (passwordVisible) "Ocultar senha" else "Mostrar senha",
+                            contentDescription = stringResource(
+                                if (passwordVisible) R.string.cd_hide_password else R.string.cd_show_password
+                            ),
                             tint = TextSecondary
                         )
                     }
@@ -575,7 +577,7 @@ fun TwoStepServerForm(
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text("Autenticando…")
+                    Text(stringResource(R.string.action_authenticating))
                 } else {
                     Text(
                         text = submitLabel,

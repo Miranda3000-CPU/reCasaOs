@@ -25,7 +25,62 @@ data class SystemMetrics(
     val memoryUsage: Double,
     val diskTotal: Long,
     val diskUsed: Long,
-    val diskUsage: Double
+    val diskUsage: Double,
+    val cpuModel: String? = null,
+    val cpuCores: Int? = null,
+    val cpuTempCelsius: Double? = null,
+    val memoryFree: Long = 0L,
+    val diskFree: Long = 0L,
+    val netRxBytes: Long? = null,
+    val netTxBytes: Long? = null
+)
+
+data class DiskPartition(
+    val name: String,
+    val path: String,
+    val sizeBytes: Long,
+    val fsType: String,
+    val mountPoint: String,
+    val uuid: String? = null,
+    val usedBytes: Long? = null,
+    val availBytes: Long? = null
+)
+
+data class DiskDevice(
+    val name: String,
+    val path: String,
+    val sizeBytes: Long,
+    val model: String,
+    val vendor: String,
+    val serial: String?,
+    val removable: Boolean,
+    val isUsb: Boolean,
+    val readOnly: Boolean,
+    val type: String,
+    val health: String? = null,
+    val smartHealthy: Boolean? = null,
+    val smartSupported: Boolean? = null,
+    val temperatureCelsius: Int? = null,
+    val transport: String? = null,
+    val isRotational: Boolean? = null,
+    val powerOnHours: Long? = null,
+    val partitions: List<DiskPartition> = emptyList()
+)
+
+data class StorageVolume(
+    val name: String,
+    val path: String,
+    val totalBytes: Long,
+    val usedBytes: Long,
+    val freeBytes: Long,
+    val usagePercent: Double,
+    val fsType: String,
+    val diskList: List<String> = emptyList()
+)
+
+data class StorageArchitecture(
+    val disks: List<DiskDevice> = emptyList(),
+    val volumes: List<StorageVolume> = emptyList()
 )
 
 @JsonClass(generateAdapter = true)

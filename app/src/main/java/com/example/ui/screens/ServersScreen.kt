@@ -106,7 +106,7 @@ fun ServersScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "${state.servers.size} configurado(s) localmente",
+                    text = stringResource(R.string.servers_count_fmt, state.servers.size),
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary
                 )
@@ -393,7 +393,7 @@ private fun ServerProfileCard(
 
             server.lastLatencyMs?.let { latency ->
                 Text(
-                    text = "Última latência: ${latency} ms",
+                    text = stringResource(R.string.servers_last_latency_fmt, latency),
                     style = MaterialTheme.typography.labelSmall,
                     color = TextTertiary
                 )

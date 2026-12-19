@@ -33,7 +33,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.GraphiteBorder
 import com.example.ui.theme.RoseError
@@ -118,7 +120,11 @@ fun MetricTelemetryCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = if (history.size > 1) "${history.size} leituras" else "Aguardando histórico",
+                    text = if (history.size > 1) {
+                        stringResource(R.string.metric_samples_fmt, history.size)
+                    } else {
+                        stringResource(R.string.metric_waiting_history)
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = TextTertiary
                 )

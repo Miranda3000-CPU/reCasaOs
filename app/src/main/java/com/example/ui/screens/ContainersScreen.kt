@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -66,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.remote.ContainerInfo
+import com.example.ui.components.ComposeEditorSheet
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricBlueSoft
@@ -89,6 +91,12 @@ fun ContainersScreen(
     onRefresh: () -> Unit,
     onAction: (ContainerInfo, String) -> Unit,
     onOpenLogs: (ContainerInfo) -> Unit,
+    onOpenCompose: (ContainerInfo) -> Unit,
+    onComposeDraftChange: (String) -> Unit,
+    onComposeReload: () -> Unit,
+    onComposeDiscard: () -> Unit,
+    onComposeSave: () -> Unit,
+    onComposeClose: () -> Unit,
     onNotify: (String) -> Unit
 ) {
     var pendingStopContainer by remember { mutableStateOf<ContainerInfo?>(null) }
@@ -116,7 +124,7 @@ fun ContainersScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${state.activeContainersCount} ativos · ${state.containers.size} no total",
+                        text = stringResource(R.string.containers_summary_fmt, state.activeContainersCount, state.containers.size),
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary
                     )
@@ -160,7 +168,7 @@ fun ContainersScreen(
                         IconButton(onClick = { onSearchChange("") }) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,
-                                contentDescription = "Limpar busca",
+                                contentDescription = stringResource(R.string.action_clear_search),
                                 tint = TextSecondary
                             )
                         }
@@ -278,7 +286,8 @@ fun ContainersScreen(
                             }
                         },
                         onRestart = { onAction(container, "restart") },
-                        onViewLogs = { onOpenLogs(container) }
+                        onViewLogs = { onOpenLogs(container) },
+                        onOpenCompose = { onOpenCompose(container) }
                     )
                 }
                 item { Spacer(Modifier.height(12.dp)) }
@@ -334,12 +343,13 @@ fun ContainersScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
+                val copiedIdMsg = stringResource(R.string.id_copied)
                 DetailRow(
                     label = stringResource(R.string.container_id_label),
                     value = target.id.take(24),
                     trailingCopy = {
                         clipboard.setText(AnnotatedString(target.id))
-                        onNotify("ID copiado.")
+                        onNotify(copiedIdMsg)
                     }
                 )
                 DetailRow(
@@ -384,8 +394,34 @@ fun ContainersScreen(
                         Text(stringResource(R.string.action_restart))
                     }
                 }
+                TextButton(
+                    onClick = {
+                        inspectingContainer = null
+                        onOpenCompose(target)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("details_compose_button")
+                ) {
+                    Icon(Icons.Outlined.Code, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.action_open_compose))
+                }
             }
         }
+    }
+
+    // Editor Docker Compose YAML
+    if (state.composeEditor.container != null) {
+        ComposeEditorSheet(
+            editorState = state.composeEditor,
+            onDraftChange = onComposeDraftChange,
+            onReload = onComposeReload,
+            onDiscard = onComposeDiscard,
+            onSave = onComposeSave,
+            onClose = onComposeClose,
+            onNotify = onNotify
+        )
     }
 }
 
@@ -398,7 +434,8 @@ private fun ContainerCard(
     onStart: () -> Unit,
     onStop: () -> Unit,
     onRestart: () -> Unit,
-    onViewLogs: () -> Unit
+    onViewLogs: () -> Unit,
+    onOpenCompose: () -> Unit
 ) {
     val isRunning = container.state.equals("running", ignoreCase = true)
     val accent = if (isRunning) EmeraldOnline else TextTertiary
@@ -458,7 +495,7 @@ private fun ContainerCard(
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
-                                text = if (isRunning) "Ativo" else container.state,
+                                text = if (isRunning) stringResource(R.string.state_active) else container.state,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isRunning) EmeraldOnline else TextSecondary,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -510,6 +547,18 @@ private fun ContainerCard(
                         onClick = onRestart
                     )
                     Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = onOpenCompose,
+                        enabled = !isBusy,
+                        modifier = Modifier.testTag("compose_button_${container.id.take(8)}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Code,
+                            contentDescription = "Docker Compose",
+                            tint = ElectricBlue,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                     IconButton(
                         onClick = onViewLogs,
                         enabled = !isBusy
@@ -576,7 +625,7 @@ private fun DetailRow(
             IconButton(onClick = trailingCopy) {
                 Icon(
                     imageVector = Icons.Outlined.ContentCopy,
-                    contentDescription = "Copiar",
+                    contentDescription = stringResource(R.string.action_copy),
                     tint = ElectricBlue,
                     modifier = Modifier.size(18.dp)
                 )

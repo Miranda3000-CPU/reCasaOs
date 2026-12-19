@@ -1,6 +1,12 @@
 package com.example.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,9 +23,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -35,14 +45,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
 import com.example.ui.theme.AmberWarning
+import com.example.ui.theme.CyanTelemetry
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricBlueSoft
+import com.example.ui.theme.EmeraldOnline
 import com.example.ui.theme.GraphiteBorder
 import com.example.ui.theme.GraphiteCard
 import com.example.ui.theme.TextSecondary
@@ -58,8 +75,15 @@ fun SettingsScreen(
     onAutoScrollLogsChange: (Boolean) -> Unit,
     onClearHistory: () -> Unit
 ) {
+    val context = LocalContext.current
     val prefs = state.preferences
-    val intervals = listOf(3 to "3s", 5 to "5s", 10 to "10s", 30 to "30s", 0 to "Pausado")
+    val pausedLabel = stringResource(R.string.settings_polling_paused)
+    val intervals = listOf(3 to "3s", 5 to "5s", 10 to "10s", 30 to "30s", 0 to pausedLabel)
+
+    val devUrl = stringResource(R.string.credits_developer_url)
+    val reCasaOsUrl = stringResource(R.string.credits_recasaos_url)
+    val casaOsUrl = stringResource(R.string.credits_casaos_url)
+    val openLinkError = stringResource(R.string.credits_open_link_error)
 
     LazyColumn(
         modifier = Modifier
@@ -222,6 +246,67 @@ fun SettingsScreen(
             }
         }
 
+        // Créditos e projeto oficial
+        item {
+            Text(
+                text = stringResource(R.string.settings_credits_section),
+                style = MaterialTheme.typography.labelMedium,
+                color = TextTertiary
+            )
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = GraphiteCard),
+                border = BorderStroke(1.dp, GraphiteBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column {
+                    CreditLinkRow(
+                        icon = Icons.Outlined.Person,
+                        iconTint = ElectricBlue,
+                        title = stringResource(R.string.credits_developer_title),
+                        subtitle = stringResource(R.string.credits_developer_subtitle),
+                        testTag = "credit_developer_row",
+                        onClick = { openSafeHttpsUrl(context, devUrl, openLinkError) }
+                    )
+                    HorizontalDivider(
+                        color = GraphiteBorder,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    CreditLinkRow(
+                        icon = Icons.Outlined.Code,
+                        iconTint = EmeraldOnline,
+                        title = stringResource(R.string.credits_recasaos_title),
+                        subtitle = stringResource(R.string.credits_recasaos_subtitle),
+                        testTag = "credit_recasaos_row",
+                        onClick = { openSafeHttpsUrl(context, reCasaOsUrl, openLinkError) }
+                    )
+                    HorizontalDivider(
+                        color = GraphiteBorder,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    CreditLinkRow(
+                        icon = Icons.Outlined.Public,
+                        iconTint = CyanTelemetry,
+                        title = stringResource(R.string.credits_casaos_title),
+                        subtitle = stringResource(R.string.credits_casaos_subtitle),
+                        testTag = "credit_casaos_row",
+                        onClick = { openSafeHttpsUrl(context, casaOsUrl, openLinkError) }
+                    )
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = stringResource(R.string.credits_disclaimer),
+                style = MaterialTheme.typography.bodySmall,
+                color = TextTertiary,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+
         // Sobre
         item {
             Text(
@@ -252,11 +337,11 @@ fun SettingsScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${stringResource(R.string.app_name)} ${stringResource(R.string.app_subtitle)}",
+                            text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
-                            text = "${stringResource(R.string.settings_version_label)} ${BuildConfig.VERSION_NAME}",
+                            text = "${stringResource(R.string.app_subtitle)} · ${stringResource(R.string.settings_version_label)} ${BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.labelSmall,
                             color = TextSecondary
                         )
@@ -266,6 +351,68 @@ fun SettingsScreen(
         }
 
         item { Spacer(Modifier.height(12.dp)) }
+    }
+}
+
+@Composable
+private fun CreditLinkRow(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+            contentDescription = stringResource(R.string.cd_open_external_link),
+            tint = TextTertiary,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+private fun openSafeHttpsUrl(context: Context, url: String, errorMessage: String) {
+    if (!url.startsWith("https://")) return
+    try {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, errorMessage, Toast.LENGTH_SHORT).show()
     }
 }
 

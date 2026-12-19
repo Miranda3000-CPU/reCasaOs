@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "ReCasaOS"
+rootProject.name = "ReCasaOS Client"
 
 include(":app")

@@ -12,6 +12,7 @@ import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
@@ -39,6 +40,19 @@ interface ReCasaOsApiService {
 
     @GET("api/metrics")
     suspend fun metrics(): Response<ResponseBody>
+
+    // Armazenamento e arquitetura de discos (CasaOS LocalStorage)
+    @GET("v1/disks")
+    suspend fun casaOsDisks(): Response<ResponseBody>
+
+    @GET("v1/storage")
+    suspend fun casaOsStorage(): Response<ResponseBody>
+
+    @GET("v2/local_storage/mount")
+    suspend fun casaOsV2Mount(): Response<ResponseBody>
+
+    @GET("api/disks")
+    suspend fun apiDisks(): Response<ResponseBody>
 
     // Listagem de apps / containers (CasaOS v2, CasaOS v1 singular/plural, e Ktor)
     @GET("v2/app_management/web/appgrid")
@@ -70,6 +84,31 @@ interface ReCasaOsApiService {
     suspend fun casaOsV2ComposeAction(
         @Path("id") id: String,
         @Path("action") action: String
+    ): Response<ResponseBody>
+
+    // Visualização e edição de stacks Docker Compose (YAML)
+    @GET("v2/app_management/compose/{id}")
+    suspend fun getCasaOsV2ComposeYaml(
+        @Path("id") id: String,
+        @Header("Accept") accept: String = "application/yaml"
+    ): Response<ResponseBody>
+
+    @PUT("v2/app_management/compose/{id}")
+    suspend fun updateCasaOsV2ComposeYaml(
+        @Path("id") id: String,
+        @Body yamlBody: RequestBody
+    ): Response<ResponseBody>
+
+    @GET("api/compose/{id}")
+    suspend fun getApiComposeYaml(
+        @Path("id") id: String,
+        @Header("Accept") accept: String = "application/yaml"
+    ): Response<ResponseBody>
+
+    @PUT("api/compose/{id}")
+    suspend fun updateApiComposeYaml(
+        @Path("id") id: String,
+        @Body yamlBody: RequestBody
     ): Response<ResponseBody>
 
     @PUT("v1/container/{id}/state")
@@ -127,13 +166,16 @@ object ReCasaOsApiFactory {
 
         val okHttpClient = OkHttpClient.Builder()
             .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .addInterceptor { chain ->
-                val requestBuilder = chain.request().newBuilder()
-                    .header("Accept", "*/*")
+                val original = chain.request()
+                val requestBuilder = original.newBuilder()
+                if (original.header("Accept") == null) {
+                    requestBuilder.header("Accept", "*/*")
+                }
                 if (credentials != null) {
                     val token = credentials.bearerToken
                     if (!token.isNullOrBlank()) {

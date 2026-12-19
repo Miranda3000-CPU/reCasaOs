@@ -345,6 +345,12 @@ private fun ReCasaOsApp(viewModel: ControlCenterViewModel) {
                                     viewModel.selectLogContainer(container.id)
                                     currentTab = AppDestination.LOGS
                                 },
+                                onOpenCompose = viewModel::openComposeEditor,
+                                onComposeDraftChange = viewModel::updateComposeDraft,
+                                onComposeReload = viewModel::reloadComposeYaml,
+                                onComposeDiscard = viewModel::discardComposeChanges,
+                                onComposeSave = viewModel::saveComposeYaml,
+                                onComposeClose = viewModel::closeComposeEditor,
                                 onNotify = viewModel::emitMessage
                             )
                             AppDestination.LOGS -> LogsScreen(

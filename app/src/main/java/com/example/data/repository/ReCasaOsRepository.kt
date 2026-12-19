@@ -4,9 +4,13 @@ import android.os.SystemClock
 import com.example.data.remote.ApiMessage
 import com.example.data.remote.ApiResult
 import com.example.data.remote.ContainerInfo
+import com.example.data.remote.DiskDevice
+import com.example.data.remote.DiskPartition
 import com.example.data.remote.LoginRequest
 import com.example.data.remote.ReCasaOsApiFactory
 import com.example.data.remote.ReCasaOsApiService
+import com.example.data.remote.StorageArchitecture
+import com.example.data.remote.StorageVolume
 import com.example.data.remote.SystemMetrics
 import com.example.util.Formatters
 import okhttp3.MediaType.Companion.toMediaType
@@ -92,12 +96,12 @@ class ReCasaOsRepository {
                 extractedToken = extractToken(casaBody)
             } else if (casaLogin.code() == 401 || casaLogin.code() == 403) {
                 return@executeSafely ApiResult.Error(
-                    message = "Usuário ou senha incorretos.",
+                    message = "Incorrect username or password.",
                     httpCode = casaLogin.code()
                 )
             }
 
-            // 2. Fallback para rota Ktor /api/auth/login
+            // 2. Fallback to Ktor /api/auth/login
             if (extractedToken == null) {
                 val apiLogin = anonService.loginApi(req)
                 val apiBody = apiLogin.body()?.string().orEmpty()
@@ -106,7 +110,7 @@ class ReCasaOsRepository {
                     extractedToken = extractToken(apiBody)
                 } else if (apiLogin.code() == 401 || apiLogin.code() == 403) {
                     return@executeSafely ApiResult.Error(
-                        message = "Usuário ou senha incorretos.",
+                        message = "Incorrect username or password.",
                         httpCode = apiLogin.code()
                     )
                 }
@@ -118,7 +122,7 @@ class ReCasaOsRepository {
                 bearerToken = extractedToken
             )
 
-            // 3. Verifica acesso aos containers/apps (detecta automaticamente CasaOS v2, v1 ou Ktor)
+            // 3. Verify access to containers/apps (auto-detects CasaOS v2, v1, or Ktor)
             val containersCheck = fetchContainers(baseUrl, creds)
             val latency = (SystemClock.elapsedRealtime() - start).coerceAtLeast(1L)
             when (containersCheck) {
@@ -134,7 +138,7 @@ class ReCasaOsRepository {
                 is ApiResult.Error -> {
                     if (containersCheck.httpCode in setOf(401, 403)) {
                         ApiResult.Error(
-                            message = "Usuário ou senha inválidos (HTTP ${containersCheck.httpCode}).",
+                            message = "Invalid username or password (HTTP ${containersCheck.httpCode}).",
                             httpCode = containersCheck.httpCode
                         )
                     } else if (extractedToken != null) {
@@ -148,7 +152,7 @@ class ReCasaOsRepository {
                         )
                     } else {
                         ApiResult.Error(
-                            message = "Servidor alcançável, mas não aceitou login automático. Confira usuário e senha.",
+                            message = "Server is reachable, but automatic login was rejected. Check your username and password.",
                             httpCode = containersCheck.httpCode
                         )
                     }
@@ -206,11 +210,68 @@ class ReCasaOsRepository {
                 httpError(401, "metrics")
             } else {
                 ApiResult.Error(
-                    message = "Métricas não disponíveis neste servidor.",
+                    message = "Metrics are unavailable on this server.",
                     httpCode = apiResp.code(),
                     isUnsupportedEndpoint = true
                 )
             }
+        }
+    }
+
+    suspend fun fetchStorageArchitecture(
+        baseUrl: String,
+        credentials: ServerAuthCredentials
+    ): ApiResult<StorageArchitecture> {
+        return executeSafely(baseUrl) {
+            val service = serviceFor(baseUrl, credentials)
+            val disks = mutableListOf<DiskDevice>()
+            val volumes = mutableListOf<StorageVolume>()
+
+            // 1. Discos físicos e partições (/v1/disks)
+            val disksResp = try { service.casaOsDisks() } catch (_: Exception) { null }
+            if (disksResp != null) {
+                val body = disksResp.body()?.string().orEmpty()
+                disksResp.errorBody()?.close()
+                if (disksResp.isSuccessful && isJsonPayload(body)) {
+                    disks.addAll(parseDisksJson(body))
+                }
+            }
+
+            // 2. Fallback /api/disks (Ktor custom)
+            if (disks.isEmpty()) {
+                val apiDisksResp = try { service.apiDisks() } catch (_: Exception) { null }
+                if (apiDisksResp != null) {
+                    val body = apiDisksResp.body()?.string().orEmpty()
+                    apiDisksResp.errorBody()?.close()
+                    if (apiDisksResp.isSuccessful && isJsonPayload(body)) {
+                        disks.addAll(parseDisksJson(body))
+                    }
+                }
+            }
+
+            // 3. Volumes / pools montados (/v1/storage)
+            val storageResp = try { service.casaOsStorage() } catch (_: Exception) { null }
+            if (storageResp != null) {
+                val body = storageResp.body()?.string().orEmpty()
+                storageResp.errorBody()?.close()
+                if (storageResp.isSuccessful && isJsonPayload(body)) {
+                    volumes.addAll(parseVolumesJson(body))
+                }
+            }
+
+            // 4. Fallback CasaOS v2 mounts (/v2/local_storage/mount)
+            if (volumes.isEmpty()) {
+                val v2Resp = try { service.casaOsV2Mount() } catch (_: Exception) { null }
+                if (v2Resp != null) {
+                    val body = v2Resp.body()?.string().orEmpty()
+                    v2Resp.errorBody()?.close()
+                    if (v2Resp.isSuccessful && isJsonPayload(body)) {
+                        volumes.addAll(parseVolumesJson(body))
+                    }
+                }
+            }
+
+            ApiResult.Success(StorageArchitecture(disks = disks, volumes = volumes))
         }
     }
 
@@ -274,7 +335,7 @@ class ReCasaOsRepository {
             }
             if (lastCode == 404 || lastCode == null) {
                 ApiResult.Error(
-                    message = "Nenhum endpoint de apps/containers encontrado neste servidor (tentei /v2/app_management/web/appgrid, /v2/app_management/compose, /v1/container, /v1/apps e /api/containers).",
+                    message = "No compatible apps/containers endpoint found (tried /v2/app_management/web/appgrid, /v2/app_management/compose, /v1/container, /v1/apps, and /api/containers).",
                     httpCode = lastCode ?: 404,
                     isUnsupportedEndpoint = true
                 )
@@ -292,7 +353,7 @@ class ReCasaOsRepository {
     ): ApiResult<ApiMessage> {
         val allowed = setOf("start", "stop", "restart")
         if (action !in allowed) {
-            return ApiResult.Error("Ação de container não permitida.")
+            return ApiResult.Error("Container action not allowed.")
         }
         return executeSafely(baseUrl) {
             val service = serviceFor(baseUrl, credentials)
@@ -300,12 +361,12 @@ class ReCasaOsRepository {
             val v2Body = "\"$action\"".toRequestBody(jsonMedia)
             val v1Body = JSONObject().put("state", action).toString().toRequestBody(jsonMedia)
 
-            // 1. CasaOS v2 compose status (PUT com "start" | "stop" | "restart")
+            // 1. CasaOS v2 compose status (PUT with "start" | "stop" | "restart")
             val v2Status = service.casaOsV2ComposeStatus(containerId, v2Body)
             v2Status.body()?.close()
             v2Status.errorBody()?.close()
             if (v2Status.isSuccessful) {
-                return@executeSafely ApiResult.Success(ApiMessage("Operação executada"))
+                return@executeSafely ApiResult.Success(ApiMessage("Action completed"))
             }
 
             // 2. CasaOS v2 compose action POST
@@ -313,7 +374,7 @@ class ReCasaOsRepository {
             v2Action.body()?.close()
             v2Action.errorBody()?.close()
             if (v2Action.isSuccessful) {
-                return@executeSafely ApiResult.Success(ApiMessage("Operação executada"))
+                return@executeSafely ApiResult.Success(ApiMessage("Action completed"))
             }
 
             // 3. CasaOS v1 container state (PUT {"state": ...})
@@ -321,7 +382,7 @@ class ReCasaOsRepository {
             v1State.body()?.close()
             v1State.errorBody()?.close()
             if (v1State.isSuccessful) {
-                return@executeSafely ApiResult.Success(ApiMessage("Operação executada"))
+                return@executeSafely ApiResult.Success(ApiMessage("Action completed"))
             }
 
             // 4. CasaOS v1 container action POST
@@ -329,7 +390,7 @@ class ReCasaOsRepository {
             v1Action.body()?.close()
             v1Action.errorBody()?.close()
             if (v1Action.isSuccessful) {
-                return@executeSafely ApiResult.Success(ApiMessage("Operação executada"))
+                return@executeSafely ApiResult.Success(ApiMessage("Action completed"))
             }
 
             // 5. Ktor /api/containers/{id}/{action}
@@ -337,7 +398,7 @@ class ReCasaOsRepository {
             apiResp.body()?.close()
             apiResp.errorBody()?.close()
             if (apiResp.isSuccessful) {
-                ApiResult.Success(ApiMessage("Operação executada"))
+                ApiResult.Success(ApiMessage("Action completed"))
             } else {
                 httpError(apiResp.code(), "action")
             }
@@ -375,11 +436,139 @@ class ReCasaOsRepository {
             }
 
             ApiResult.Error(
-                message = "Este servidor não expõe logs para este app/container (HTTP $lastCode).",
+                message = "This server does not expose logs for this app/container (HTTP $lastCode).",
                 httpCode = lastCode,
                 isUnsupportedEndpoint = true
             )
         }
+    }
+
+    suspend fun fetchComposeYaml(
+        baseUrl: String,
+        credentials: ServerAuthCredentials,
+        appId: String
+    ): ApiResult<String> {
+        return executeSafely(baseUrl) {
+            val service = serviceFor(baseUrl, credentials)
+            val candidates: List<suspend () -> retrofit2.Response<okhttp3.ResponseBody>> = listOf(
+                { service.getCasaOsV2ComposeYaml(appId) },
+                { service.getApiComposeYaml(appId) }
+            )
+
+            var lastCode = 404
+            for (call in candidates) {
+                val resp = call()
+                val body = resp.body()?.string().orEmpty()
+                val errBody = resp.errorBody()?.string().orEmpty()
+                lastCode = resp.code()
+
+                if (lastCode == 401 || lastCode == 403) {
+                    return@executeSafely httpError(lastCode, "compose")
+                }
+
+                if (resp.isSuccessful && !looksLikeHtml(body) && body.isNotBlank()) {
+                    val extracted = extractComposeYamlFromResponse(body)
+                    if (extracted != null) {
+                        return@executeSafely ApiResult.Success(extracted)
+                    }
+                }
+
+                if (lastCode !in setOf(404, 405, 501)) {
+                    val detail = extractServerMessage(errBody)
+                    return@executeSafely ApiResult.Error(
+                        message = detail ?: "Could not load Docker Compose (HTTP $lastCode).",
+                        httpCode = lastCode
+                    )
+                }
+            }
+
+            ApiResult.Error(
+                message = "This server does not expose Docker Compose for \"$appId\" (HTTP $lastCode).",
+                httpCode = lastCode,
+                isUnsupportedEndpoint = true
+            )
+        }
+    }
+
+    suspend fun updateComposeYaml(
+        baseUrl: String,
+        credentials: ServerAuthCredentials,
+        appId: String,
+        yamlContent: String
+    ): ApiResult<ApiMessage> {
+        return executeSafely(baseUrl) {
+            val service = serviceFor(baseUrl, credentials)
+            val yamlMedia = "application/yaml; charset=utf-8".toMediaType()
+            val body = yamlContent.toRequestBody(yamlMedia)
+            val candidates: List<suspend () -> retrofit2.Response<okhttp3.ResponseBody>> = listOf(
+                { service.updateCasaOsV2ComposeYaml(appId, body) },
+                { service.updateApiComposeYaml(appId, body) }
+            )
+
+            var lastCode = 404
+            for (call in candidates) {
+                val resp = call()
+                resp.body()?.close()
+                val errBody = resp.errorBody()?.string().orEmpty()
+                lastCode = resp.code()
+
+                if (resp.isSuccessful) {
+                    return@executeSafely ApiResult.Success(ApiMessage("Stack updated successfully."))
+                }
+
+                if (lastCode == 401 || lastCode == 403) {
+                    return@executeSafely httpError(lastCode, "compose")
+                }
+
+                if (lastCode !in setOf(404, 405, 501)) {
+                    val detail = extractServerMessage(errBody)
+                    return@executeSafely ApiResult.Error(
+                        message = detail ?: "Failed to apply Docker Compose (HTTP $lastCode).",
+                        httpCode = lastCode
+                    )
+                }
+            }
+
+            ApiResult.Error(
+                message = "This server does not support Docker Compose updates (HTTP $lastCode).",
+                httpCode = lastCode,
+                isUnsupportedEndpoint = true
+            )
+        }
+    }
+
+    private fun extractComposeYamlFromResponse(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        if (!trimmed.startsWith("{")) return raw.trimEnd()
+        return try {
+            val obj = JSONObject(trimmed)
+            val yamlField = obj.optString("yaml").takeIf { it.isNotBlank() }
+                ?: obj.optString("compose").takeIf { it.isNotBlank() }
+                ?: obj.optJSONObject("data")?.optString("yaml")?.takeIf { it.isNotBlank() }
+                ?: obj.optJSONObject("data")?.optString("compose")?.takeIf { it.isNotBlank() }
+                ?: (obj.opt("data") as? String)?.takeIf { it.isNotBlank() }
+            yamlField?.trimEnd()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractServerMessage(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        if (looksLikeHtml(trimmed)) return null
+        if (trimmed.startsWith("{")) {
+            return try {
+                val obj = JSONObject(trimmed)
+                obj.optString("message").takeIf { it.isNotBlank() }
+                    ?: obj.optString("error").takeIf { it.isNotBlank() }
+                    ?: obj.optString("detail").takeIf { it.isNotBlank() }
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return trimmed.take(240).takeIf { it.isNotBlank() }
     }
 
     private fun isJsonPayload(raw: String): Boolean {
@@ -416,38 +605,129 @@ class ReCasaOsRepository {
             val root = JSONObject(trimmed)
             if (root.has("cpuUsage")) {
                 return SystemMetrics(
-                    cpuUsage = root.optDouble("cpuUsage", 0.0),
-                    memoryTotal = root.optLong("memoryTotal", 0L),
-                    memoryUsed = root.optLong("memoryUsed", 0L),
-                    memoryUsage = root.optDouble("memoryUsage", 0.0),
-                    diskTotal = root.optLong("diskTotal", 0L),
-                    diskUsed = root.optLong("diskUsed", 0L),
-                    diskUsage = root.optDouble("diskUsage", 0.0)
+                    cpuUsage = safeDouble(root, "cpuUsage"),
+                    memoryTotal = safeLong(root, "memoryTotal"),
+                    memoryUsed = safeLong(root, "memoryUsed"),
+                    memoryUsage = safeDouble(root, "memoryUsage"),
+                    diskTotal = safeLong(root, "diskTotal"),
+                    diskUsed = safeLong(root, "diskUsed"),
+                    diskUsage = safeDouble(root, "diskUsage"),
+                    memoryFree = (safeLong(root, "memoryTotal") - safeLong(root, "memoryUsed")).coerceAtLeast(0L),
+                    diskFree = (safeLong(root, "diskTotal") - safeLong(root, "diskUsed")).coerceAtLeast(0L)
                 )
             }
             val data = root.optJSONObject("data") ?: root
+
+            // CPU: CasaOS envia "cpu" como número direto (12.5) OU objeto {"percent": 12.5, "num": 4, "temperature": 48}
             val cpuObj = data.optJSONObject("cpu")
-            val memObj = data.optJSONObject("mem")
-            val storageArr = data.optJSONArray("storage")
-            val firstStorage = if (storageArr != null && storageArr.length() > 0) storageArr.optJSONObject(0) else null
-            if (cpuObj != null || memObj != null) {
-                val memTotal = memObj?.optLong("total", 0L) ?: 0L
-                val memUsed = memObj?.optLong("used", 0L) ?: 0L
-                val memPct = memObj?.optDouble(
-                    "usedPercent",
-                    if (memTotal > 0) memUsed * 100.0 / memTotal else 0.0
-                ) ?: 0.0
-                val diskTotal = firstStorage?.optLong("size", 0L) ?: 0L
-                val diskUsed = firstStorage?.optLong("used", 0L) ?: 0L
-                val diskPct = if (diskTotal > 0) diskUsed * 100.0 / diskTotal else 0.0
+            val cpuPercentRaw = when {
+                cpuObj != null -> firstPositiveOrPresentDouble(cpuObj, "percent", "usage", "usedPercent", "load")
+                data.has("cpu") && !data.isNull("cpu") -> safeDouble(data, "cpu")
+                else -> 0.0
+            }
+            val cpuCores = cpuObj?.let { safeLong(it, "num").takeIf { n -> n > 0 } ?: safeLong(it, "cores").takeIf { n -> n > 0 } }?.toInt()
+            val cpuTemp = cpuObj?.let {
+                val t = firstPositiveOrPresentDouble(it, "temperature", "temp")
+                t.takeIf { v -> v > 0.0 }
+            }
+            val cpuModel = cpuObj?.optString("model")?.takeIf { it.isNotBlank() }
+
+            // MEM: CasaOS envia "mem" (ou "sys_mem") com total, used, free, available, usage/usedPercent
+            val memObj = data.optJSONObject("mem") ?: data.optJSONObject("sys_mem")
+            val memTotalRaw = memObj?.let { safeLong(it, "total") } ?: 0L
+            val memUsedRaw = memObj?.let { safeLong(it, "used") } ?: 0L
+            val memFreeRaw = memObj?.let {
+                val avail = safeLong(it, "available")
+                val free = safeLong(it, "free")
+                if (avail > 0L) avail else free
+            } ?: 0L
+            val memPctExplicit = memObj?.let {
+                firstPositiveOrPresentDouble(it, "usage", "usedPercent", "used_percent", "percentage")
+            } ?: -1.0
+
+            val memTotal = memTotalRaw
+            val memUsed = when {
+                memUsedRaw > 0L && memUsedRaw <= memTotalRaw -> memUsedRaw
+                memTotalRaw > 0L && memFreeRaw in 1..memTotalRaw -> memTotalRaw - memFreeRaw
+                memTotalRaw > 0L && memPctExplicit in 0.0..100.0 -> (memTotalRaw * (memPctExplicit / 100.0)).toLong()
+                else -> memUsedRaw
+            }
+            val memFree = if (memFreeRaw > 0L) memFreeRaw else (memTotal - memUsed).coerceAtLeast(0L)
+            val memPct = when {
+                memTotal > 0L && memUsed > 0L -> (memUsed * 100.0 / memTotal).coerceIn(0.0, 100.0)
+                memPctExplicit >= 0.0 -> normalizePercent(memPctExplicit)
+                else -> 0.0
+            }
+
+            // DISCO: CasaOS envia "sys_disk" (objeto), "disk" (objeto) ou "storage" (objeto/array)
+            val diskObj = data.optJSONObject("sys_disk")
+                ?: data.optJSONObject("disk")
+                ?: data.optJSONObject("storage")
+                ?: data.optJSONArray("storage")?.let { arr ->
+                    if (arr.length() > 0) arr.optJSONObject(0) else null
+                }
+
+            val diskTotal = diskObj?.let {
+                safeLong(it, "total").takeIf { v -> v > 0L } ?: safeLong(it, "size")
+            } ?: 0L
+            val diskFreeExplicit = diskObj?.let {
+                safeLong(it, "free").takeIf { v -> v > 0L }
+                    ?: safeLong(it, "avail").takeIf { v -> v > 0L }
+                    ?: safeLong(it, "available")
+            } ?: 0L
+            val diskUsedExplicit = diskObj?.let { safeLong(it, "used") } ?: 0L
+            val diskPctExplicit = diskObj?.let {
+                firstPositiveOrPresentDouble(it, "usage", "usedPercent", "used_percent", "percentage")
+            } ?: -1.0
+
+            val diskUsed = when {
+                diskUsedExplicit > 0L -> diskUsedExplicit
+                diskTotal > 0L && diskFreeExplicit in 1..diskTotal -> diskTotal - diskFreeExplicit
+                diskTotal > 0L && diskPctExplicit in 0.0..100.0 -> (diskTotal * (diskPctExplicit / 100.0)).toLong()
+                else -> 0L
+            }
+            val diskFree = if (diskFreeExplicit > 0L) diskFreeExplicit else (diskTotal - diskUsed).coerceAtLeast(0L)
+            val diskPct = when {
+                diskTotal > 0L && diskUsed > 0L -> (diskUsed * 100.0 / diskTotal).coerceIn(0.0, 100.0)
+                diskPctExplicit >= 0.0 -> normalizePercent(diskPctExplicit)
+                else -> 0.0
+            }
+
+            // Rede (opcional: soma bytes_recv e bytes_sent entre interfaces)
+            var netRx: Long? = null
+            var netTx: Long? = null
+            val netObj = data.optJSONObject("net")
+            if (netObj != null) {
+                var rxSum = 0L
+                var txSum = 0L
+                val keys = netObj.keys()
+                while (keys.hasNext()) {
+                    val ifObj = netObj.optJSONObject(keys.next()) ?: continue
+                    rxSum += safeLong(ifObj, "bytes_recv").takeIf { it > 0 } ?: safeLong(ifObj, "rx")
+                    txSum += safeLong(ifObj, "bytes_sent").takeIf { it > 0 } ?: safeLong(ifObj, "tx")
+                }
+                if (rxSum > 0L || txSum > 0L) {
+                    netRx = rxSum
+                    netTx = txSum
+                }
+            }
+
+            if (cpuObj != null || data.has("cpu") || memObj != null || diskObj != null) {
                 SystemMetrics(
-                    cpuUsage = cpuObj?.optDouble("percent", 0.0) ?: 0.0,
+                    cpuUsage = normalizePercent(cpuPercentRaw),
                     memoryTotal = memTotal,
                     memoryUsed = memUsed,
                     memoryUsage = memPct,
                     diskTotal = diskTotal,
                     diskUsed = diskUsed,
-                    diskUsage = diskPct
+                    diskUsage = diskPct,
+                    cpuModel = cpuModel,
+                    cpuCores = cpuCores,
+                    cpuTempCelsius = cpuTemp,
+                    memoryFree = memFree,
+                    diskFree = diskFree,
+                    netRxBytes = netRx,
+                    netTxBytes = netTx
                 )
             } else {
                 null
@@ -455,6 +735,248 @@ class ReCasaOsRepository {
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun parseDisksJson(raw: String): List<DiskDevice> {
+        val result = mutableListOf<DiskDevice>()
+        try {
+            val array = when {
+                raw.trimStart().startsWith("[") -> JSONArray(raw)
+                raw.trimStart().startsWith("{") -> {
+                    val obj = JSONObject(raw)
+                    obj.optJSONArray("data")
+                        ?: obj.optJSONArray("disks")
+                        ?: obj.optJSONObject("data")?.optJSONArray("disks")
+                        ?: return emptyList()
+                }
+                else -> return emptyList()
+            }
+
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val partitions = mutableListOf<DiskPartition>()
+                val children = item.optJSONArray("children") ?: item.optJSONArray("partitions")
+                if (children != null) {
+                    for (j in 0 until children.length()) {
+                        val ch = children.optJSONObject(j) ?: continue
+                        val partName = ch.optString("name").ifBlank { "part$j" }
+                        val partPath = ch.optString("path").ifBlank { "/dev/$partName" }
+                        val partMount = ch.optString("mountpoint").ifBlank { ch.optString("mount_point") }
+                        val partFs = ch.optString("fstype").ifBlank { ch.optString("fs_type") }
+                        val partUsed = safeLong(ch, "used").takeIf { it > 0L }
+                        val partAvail = safeLong(ch, "avail").takeIf { it > 0L } ?: safeLong(ch, "free").takeIf { it > 0L }
+                        partitions.add(
+                            DiskPartition(
+                                name = partName,
+                                path = partPath,
+                                sizeBytes = safeLong(ch, "size").takeIf { it > 0L } ?: safeLong(ch, "total"),
+                                fsType = partFs.ifBlank { "—" },
+                                mountPoint = partMount,
+                                uuid = ch.optString("uuid").takeIf { it.isNotBlank() },
+                                usedBytes = partUsed,
+                                availBytes = partAvail
+                            )
+                        )
+                    }
+                }
+                val name = item.optString("name").ifBlank { "disk$i" }
+                val path = item.optString("path").ifBlank { "/dev/$name" }
+                val temp = safeLong(item, "temperature").takeIf { it > 0L }?.toInt()
+                    ?: safeLong(item, "temp").takeIf { it > 0L }?.toInt()
+                val model = item.optString("model").trim()
+                val vendor = item.optString("vendor").trim()
+
+                // CasaOS /v1/disks pode enviar health como Boolean (true/false) OU String ("ok"/"passed"/"failing")
+                val rawHealth = if (item.has("health") && !item.isNull("health")) item.opt("health") else null
+                val (healthLabel, smartHealthy) = when (rawHealth) {
+                    is Boolean -> (if (rawHealth) "OK" else "FALHA") to rawHealth
+                    is String -> {
+                        val clean = rawHealth.trim()
+                        if (clean.isEmpty()) {
+                            null to null
+                        } else {
+                            val lower = clean.lowercase()
+                            when {
+                                lower == "true" || lower in setOf("ok", "passed", "healthy", "good") -> "OK" to true
+                                lower == "false" || lower.contains("fail") || lower.contains("crit") || lower.contains("bad") || lower.contains("error") -> "FALHA" to false
+                                else -> clean to null
+                            }
+                        }
+                    }
+                    else -> null to null
+                }
+
+                val smartSupported: Boolean? = when {
+                    item.has("smart_support") && !item.isNull("smart_support") -> parseOptionalBoolean(item.opt("smart_support"))
+                    item.has("smartSupported") && !item.isNull("smartSupported") -> parseOptionalBoolean(item.opt("smartSupported"))
+                    smartHealthy != null || temp != null -> true
+                    else -> null
+                }
+
+                val transport = item.optString("tran")
+                    .ifBlank { item.optString("transport") }
+                    .trim()
+                    .takeIf { it.isNotBlank() }
+
+                val isRotational: Boolean? = when {
+                    item.has("rota") && !item.isNull("rota") -> parseOptionalBoolean(item.opt("rota"))
+                    item.has("rotational") && !item.isNull("rotational") -> parseOptionalBoolean(item.opt("rotational"))
+                    else -> null
+                }
+
+                val powerOnHours = safeLong(item, "power_on_hours").takeIf { it > 0L }
+                    ?: safeLong(item, "power_on_time").takeIf { it > 0L }
+                    ?: safeLong(item, "powerOnHours").takeIf { it > 0L }
+
+                result.add(
+                    DiskDevice(
+                        name = name,
+                        path = path,
+                        sizeBytes = safeLong(item, "size").takeIf { it > 0L } ?: safeLong(item, "total"),
+                        model = model.ifBlank { vendor.ifBlank { "Storage drive" } },
+                        vendor = vendor,
+                        serial = item.optString("serial").takeIf { it.isNotBlank() },
+                        removable = item.optBoolean("removable", false) || item.optString("rm") == "1",
+                        isUsb = item.optBoolean("usb", false) || transport.equals("usb", true),
+                        readOnly = item.optBoolean("ro", false),
+                        type = item.optString("type").ifBlank { "disk" },
+                        health = healthLabel,
+                        smartHealthy = smartHealthy,
+                        smartSupported = smartSupported,
+                        temperatureCelsius = temp,
+                        transport = transport,
+                        isRotational = isRotational,
+                        powerOnHours = powerOnHours,
+                        partitions = partitions
+                    )
+                )
+            }
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        return result
+    }
+
+    private fun parseOptionalBoolean(raw: Any?): Boolean? {
+        return when (raw) {
+            is Boolean -> raw
+            is Number -> raw.toInt() != 0
+            is String -> when (raw.trim().lowercase()) {
+                "1", "true", "yes", "sim" -> true
+                "0", "false", "no", "nao", "não" -> false
+                else -> null
+            }
+            else -> null
+        }
+    }
+
+    private fun parseVolumesJson(raw: String): List<StorageVolume> {
+        val result = mutableListOf<StorageVolume>()
+        try {
+            val array = when {
+                raw.trimStart().startsWith("[") -> JSONArray(raw)
+                raw.trimStart().startsWith("{") -> {
+                    val obj = JSONObject(raw)
+                    obj.optJSONArray("data")
+                        ?: obj.optJSONArray("list")
+                        ?: obj.optJSONObject("data")?.optJSONArray("list")
+                        ?: obj.optJSONObject("data")?.optJSONArray("mount_list")
+                        ?: return emptyList()
+                }
+                else -> return emptyList()
+            }
+
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val path = item.optString("path")
+                    .ifBlank { item.optString("mount_point") }
+                    .ifBlank { item.optString("mountpoint") }
+                val name = item.optString("name")
+                    .ifBlank { item.optString("label") }
+                    .ifBlank { path.ifBlank { "volume_$i" } }
+                val total = safeLong(item, "total").takeIf { it > 0L } ?: safeLong(item, "size")
+                val free = safeLong(item, "free").takeIf { it > 0L } ?: safeLong(item, "avail")
+                val usedExplicit = safeLong(item, "used")
+                val used = when {
+                    usedExplicit > 0L -> usedExplicit
+                    total > 0L && free in 1..total -> total - free
+                    else -> 0L
+                }
+                val finalFree = if (free > 0L) free else (total - used).coerceAtLeast(0L)
+                val pctExplicit = firstPositiveOrPresentDouble(item, "percentage", "usedPercent", "usage")
+                val pct = when {
+                    total > 0L && used > 0L -> (used * 100.0 / total).coerceIn(0.0, 100.0)
+                    pctExplicit >= 0.0 -> normalizePercent(pctExplicit)
+                    else -> 0.0
+                }
+                val diskListArr = item.optJSONArray("disk_list") ?: item.optJSONArray("source")
+                val diskList = if (diskListArr != null) {
+                    List(diskListArr.length()) { diskListArr.optString(it) }.filter { it.isNotBlank() }
+                } else {
+                    val srcStr = item.optString("source").ifBlank { item.optString("device") }
+                    if (srcStr.isNotBlank()) listOf(srcStr) else emptyList()
+                }
+
+                if (total > 0L || path.isNotBlank()) {
+                    result.add(
+                        StorageVolume(
+                            name = name,
+                            path = path.ifBlank { "/" },
+                            totalBytes = total,
+                            usedBytes = used,
+                            freeBytes = finalFree,
+                            usagePercent = pct,
+                            fsType = item.optString("fstype").ifBlank { item.optString("fs_type", "—") },
+                            diskList = diskList
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        return result
+    }
+
+    private fun safeLong(obj: JSONObject, key: String): Long {
+        if (!obj.has(key) || obj.isNull(key)) return 0L
+        return try {
+            val raw = obj.opt(key)
+            when (raw) {
+                is Number -> raw.toLong()
+                is String -> raw.trim().toDoubleOrNull()?.toLong() ?: 0L
+                else -> 0L
+            }
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    private fun safeDouble(obj: JSONObject, key: String): Double {
+        if (!obj.has(key) || obj.isNull(key)) return 0.0
+        return try {
+            val raw = obj.opt(key)
+            when (raw) {
+                is Number -> raw.toDouble()
+                is String -> raw.trim().removeSuffix("%").replace(",", ".").toDoubleOrNull() ?: 0.0
+                else -> 0.0
+            }
+        } catch (_: Exception) {
+            0.0
+        }
+    }
+
+    private fun firstPositiveOrPresentDouble(obj: JSONObject, vararg keys: String): Double {
+        for (key in keys) {
+            if (obj.has(key) && !obj.isNull(key)) {
+                return safeDouble(obj, key)
+            }
+        }
+        return -1.0
+    }
+
+    private fun normalizePercent(value: Double): Double {
+        return value.coerceIn(0.0, 100.0)
     }
 
     private fun parseContainersJson(raw: String, mode: DetectedBackendMode): List<ContainerInfo>? {
@@ -595,40 +1117,40 @@ class ReCasaOsRepository {
         } catch (_: SocketTimeoutException) {
             if (Formatters.isPrivateLanHost(baseUrl)) {
                 ApiResult.Error(
-                    "Tempo esgotado ao alcançar ${Formatters.displayHost(baseUrl)}. Confirme se o celular está na mesma rede Wi-Fi ou se o Tailscale está ativo."
+                    "Timed out reaching ${Formatters.displayHost(baseUrl)}. Verify your phone is on the same Wi-Fi network or Tailscale is enabled."
                 )
             } else {
-                ApiResult.Error("Tempo esgotado ao aguardar o servidor. Verifique se o endereço e o Tailscale estão ativos.")
+                ApiResult.Error("Timed out waiting for the server. Check the address and VPN/Tailscale connection.")
             }
         } catch (_: ConnectException) {
             if (Formatters.isPrivateLanHost(baseUrl)) {
                 ApiResult.Error(
-                    "Não foi possível alcançar ${Formatters.displayHost(baseUrl)}. Confirme o Wi-Fi local ou o Tailscale."
+                    "Unable to reach ${Formatters.displayHost(baseUrl)}. Verify local Wi-Fi or Tailscale."
                 )
             } else {
-                ApiResult.Error("Não foi possível alcançar o endereço e a porta informados.")
+                ApiResult.Error("Unable to reach the specified address and port.")
             }
         } catch (_: UnknownHostException) {
-            ApiResult.Error("Host não encontrado. Confira o endereço ou DNS (ex.: .ts.net / .local).")
+            ApiResult.Error("Host not found. Check the address or DNS (e.g. .ts.net / .local).")
         } catch (_: SSLException) {
-            ApiResult.Error("Falha na negociação HTTPS/SSL. Confirme o certificado ou use http:// na rede local.")
+            ApiResult.Error("HTTPS/SSL handshake failed. Check the certificate or use http:// on a local network.")
         } catch (_: IllegalArgumentException) {
-            ApiResult.Error("Endereço de servidor inválido.")
+            ApiResult.Error("Invalid server address.")
         } catch (_: Exception) {
-            ApiResult.Error("Falha de comunicação com o servidor ReCasaOS.")
+            ApiResult.Error("Communication error with the ReCasaOS server.")
         }
     }
 
     private fun httpError(code: Int, context: String): ApiResult.Error {
         val message = when (code) {
-            401, 403 -> "Usuário ou senha recusados pelo servidor (HTTP $code)."
+            401, 403 -> "Username or password rejected by the server (HTTP $code)."
             404 -> when (context) {
-                "metrics" -> "Endpoint de métricas não encontrado (HTTP 404)."
-                "containers" -> "Endpoint de apps/containers não encontrado (HTTP 404)."
-                else -> "Recurso não encontrado no servidor (HTTP 404)."
+                "metrics" -> "Metrics endpoint not found (HTTP 404)."
+                "containers" -> "Apps/containers endpoint not found (HTTP 404)."
+                else -> "Resource not found on server (HTTP 404)."
             }
-            502, 503 -> "Servidor respondeu, mas houve falha na comunicação com o Docker (HTTP $code)."
-            else -> "Servidor retornou erro HTTP $code."
+            502, 503 -> "Server responded, but failed to communicate with Docker (HTTP $code)."
+            else -> "Server returned HTTP error $code."
         }
         return ApiResult.Error(
             message = message,

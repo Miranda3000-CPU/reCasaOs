@@ -53,6 +53,7 @@ import com.example.data.remote.ContainerInfo
 import com.example.ui.components.ConnectionStatusPill
 import com.example.ui.components.MetricTelemetryCard
 import com.example.ui.components.ProtocolBadge
+import com.example.ui.components.StorageArchitectureSection
 import com.example.ui.theme.AmberSoft
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CyanTelemetry
@@ -264,30 +265,53 @@ fun DashboardScreen(
         val metrics = state.metrics
         if (metrics != null) {
             item {
+                val coresLabel = metrics.cpuCores?.let { stringResource(R.string.metric_cpu_cores_fmt, it) }
+                val cpuSubtitle = buildList {
+                    coresLabel?.let { add(it) }
+                    metrics.cpuTempCelsius?.let { add("${it.toInt()}°C") }
+                    metrics.cpuModel?.let { add(it) }
+                }.joinToString(" · ").ifBlank { stringResource(R.string.metric_cpu_default_subtitle) }
+
                 MetricTelemetryCard(
                     title = stringResource(R.string.metric_cpu),
                     valuePercent = metrics.cpuUsage,
-                    subtitle = "Uso agregado do processador",
+                    subtitle = cpuSubtitle,
                     icon = Icons.Outlined.Speed,
                     accentColor = ElectricBlue,
                     history = state.history.cpu
                 )
             }
             item {
+                val ramSubtitle = if (metrics.memoryTotal > 0L) {
+                    val freePart = if (metrics.memoryFree > 0L) {
+                        " · ${stringResource(R.string.metric_free_fmt, Formatters.formatBytes(metrics.memoryFree))}"
+                    } else ""
+                    "${Formatters.formatBytes(metrics.memoryUsed)} / ${Formatters.formatBytes(metrics.memoryTotal)}$freePart"
+                } else {
+                    stringResource(R.string.metric_ram_default_subtitle)
+                }
                 MetricTelemetryCard(
                     title = stringResource(R.string.metric_ram),
                     valuePercent = metrics.memoryUsage,
-                    subtitle = "${Formatters.formatBytes(metrics.memoryUsed)} / ${Formatters.formatBytes(metrics.memoryTotal)}",
+                    subtitle = ramSubtitle,
                     icon = Icons.Outlined.Memory,
                     accentColor = CyanTelemetry,
                     history = state.history.ram
                 )
             }
             item {
+                val diskSubtitle = if (metrics.diskTotal > 0L) {
+                    val freePart = if (metrics.diskFree > 0L) {
+                        " · ${stringResource(R.string.metric_free_fmt, Formatters.formatBytes(metrics.diskFree))}"
+                    } else ""
+                    "${Formatters.formatBytes(metrics.diskUsed)} / ${Formatters.formatBytes(metrics.diskTotal)}$freePart"
+                } else {
+                    stringResource(R.string.metric_disk_default_subtitle)
+                }
                 MetricTelemetryCard(
                     title = stringResource(R.string.metric_disk),
                     valuePercent = metrics.diskUsage,
-                    subtitle = "${Formatters.formatBytes(metrics.diskUsed)} / ${Formatters.formatBytes(metrics.diskTotal)}",
+                    subtitle = diskSubtitle,
                     icon = Icons.Outlined.Storage,
                     accentColor = EmeraldOnline,
                     history = state.history.disk
@@ -330,7 +354,7 @@ fun DashboardScreen(
                         Column {
                             Text(
                                 text = when {
-                                    isUnsupported -> "Endpoint /api/metrics pendente no backend"
+                                    isUnsupported -> stringResource(R.string.metrics_unsupported_title)
                                     state.metricsError != null -> state.metricsError
                                     else -> stringResource(R.string.metrics_empty)
                                 },
@@ -340,7 +364,7 @@ fun DashboardScreen(
                             if (isUnsupported) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = "O gerenciamento de containers segue ativo. Integre o coletor Linux em GET /api/metrics no servidor Ktor para exibir CPU, RAM e disco.",
+                                    text = stringResource(R.string.metrics_unsupported_body),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
@@ -349,6 +373,12 @@ fun DashboardScreen(
                     }
                 }
             }
+        }
+
+        // Arquitetura de discos físicos, partições e volumes montados
+        item {
+            Spacer(Modifier.height(2.dp))
+            StorageArchitectureSection(storage = state.storage)
         }
 
         // Resumo dos containers
@@ -456,7 +486,7 @@ fun DashboardScreen(
                         }
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (isRunning) "Ativo" else container.state,
+                            text = if (isRunning) stringResource(R.string.state_active) else container.state,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isRunning) EmeraldOnline else TextSecondary
                         )

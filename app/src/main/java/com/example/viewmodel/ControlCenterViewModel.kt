@@ -8,6 +8,7 @@ import com.example.data.preferences.AppPreferences
 import com.example.data.preferences.PreferencesRepository
 import com.example.data.remote.ApiResult
 import com.example.data.remote.ContainerInfo
+import com.example.data.remote.StorageArchitecture
 import com.example.data.remote.SystemMetrics
 import com.example.data.repository.ReCasaOsRepository
 import com.example.data.repository.ServerProfile
@@ -65,6 +66,24 @@ sealed interface LoginAttemptState {
     data class Failed(val message: String) : LoginAttemptState
 }
 
+data class ComposeEditorState(
+    val container: ContainerInfo? = null,
+    val loading: Boolean = false,
+    val saving: Boolean = false,
+    val originalYaml: String = "",
+    val draftYaml: String = "",
+    val error: String? = null,
+    val isUnsupported: Boolean = false,
+    val validationError: String? = null,
+    val validationWarning: String? = null
+) {
+    val isDirty: Boolean
+        get() = draftYaml != originalYaml
+
+    val hasCasaOsMetadata: Boolean
+        get() = originalYaml.contains("x-casaos:")
+}
+
 data class ControlCenterUiState(
     val serversLoaded: Boolean = false,
     val servers: List<ServerProfile> = emptyList(),
@@ -81,6 +100,7 @@ data class ControlCenterUiState(
     val metricsUnsupported: Boolean = false,
     val metrics: SystemMetrics? = null,
     val history: MetricHistory = MetricHistory(),
+    val storage: StorageArchitecture = StorageArchitecture(),
 
     // Containers
     val containers: List<ContainerInfo> = emptyList(),
@@ -100,7 +120,10 @@ data class ControlCenterUiState(
 
     // Fluxo em 2 etapas: 1) Endereço alcançável -> 2) Usuário e senha
     val addressCheck: AddressCheckState = AddressCheckState.Idle,
-    val loginAttempt: LoginAttemptState = LoginAttemptState.Idle
+    val loginAttempt: LoginAttemptState = LoginAttemptState.Idle,
+
+    // Editor Docker Compose YAML
+    val composeEditor: ComposeEditorState = ComposeEditorState()
 ) {
     val activeContainersCount: Int
         get() = containers.count { it.state.equals("running", ignoreCase = true) }
@@ -189,6 +212,7 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
                             isRefreshing = false,
                             metrics = null,
                             history = MetricHistory(),
+                            storage = StorageArchitecture(),
                             containers = emptyList(),
                             globalError = null,
                             metricsError = null,
@@ -209,6 +233,7 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
                             connectionStatus = ConnectionStatus.CONNECTING,
                             metrics = null,
                             history = MetricHistory(),
+                            storage = StorageArchitecture(),
                             containers = emptyList(),
                             globalError = null,
                             metricsError = null,
@@ -320,7 +345,7 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
                     it.copy(
                         isRefreshing = false,
                         connectionStatus = ConnectionStatus.OFFLINE,
-                        globalError = "Não foi possível ler suas credenciais salvas. Edite o servidor e informe usuário e senha novamente."
+                        globalError = "Could not read saved credentials. Edit the server and re-enter your username and password."
                     )
                 }
                 return@launch
@@ -329,15 +354,18 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
             val healthDeferred = async { apiRepository.checkHealth(server.baseUrl, creds) }
             val metricsDeferred = async { apiRepository.fetchMetrics(server.baseUrl, creds) }
             val containersDeferred = async { apiRepository.fetchContainers(server.baseUrl, creds) }
+            val storageDeferred = async { apiRepository.fetchStorageArchitecture(server.baseUrl, creds) }
 
             val healthResult = healthDeferred.await()
             val metricsResult = metricsDeferred.await()
             val containersResult = containersDeferred.await()
+            val storageResult = storageDeferred.await()
 
             val now = System.currentTimeMillis()
             val anySuccess = healthResult is ApiResult.Success ||
                 metricsResult is ApiResult.Success ||
-                containersResult is ApiResult.Success
+                containersResult is ApiResult.Success ||
+                storageResult is ApiResult.Success
 
             val measuredLatency = when {
                 healthResult is ApiResult.Success -> healthResult.latencyMs
@@ -351,13 +379,35 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
             }
 
             _uiState.update { current ->
-                val newMetrics = if (metricsResult is ApiResult.Success) metricsResult.data else current.metrics
-                val newHistory = if (metricsResult is ApiResult.Success) {
-                    val m = metricsResult.data
+                val newStorage = if (storageResult is ApiResult.Success) {
+                    storageResult.data
+                } else {
+                    current.storage
+                }
+
+                val rawMetrics = if (metricsResult is ApiResult.Success) metricsResult.data else current.metrics
+                // Se /v1/sys/utilization não trouxe sys_disk (total == 0), agrega pelos volumes reais de /v1/storage
+                val newMetrics = if (rawMetrics != null && rawMetrics.diskTotal <= 0L && newStorage.volumes.isNotEmpty()) {
+                    val aggTotal = newStorage.volumes.sumOf { it.totalBytes }
+                    val aggUsed = newStorage.volumes.sumOf { it.usedBytes }
+                    val aggFree = newStorage.volumes.sumOf { it.freeBytes }.takeIf { it > 0L }
+                        ?: (aggTotal - aggUsed).coerceAtLeast(0L)
+                    val aggPct = if (aggTotal > 0L) (aggUsed * 100.0 / aggTotal).coerceIn(0.0, 100.0) else 0.0
+                    rawMetrics.copy(
+                        diskTotal = aggTotal,
+                        diskUsed = aggUsed,
+                        diskFree = aggFree,
+                        diskUsage = aggPct
+                    )
+                } else {
+                    rawMetrics
+                }
+
+                val newHistory = if (newMetrics != null && (metricsResult is ApiResult.Success || rawMetrics?.diskTotal == 0L)) {
                     MetricHistory(
-                        cpu = (current.history.cpu + m.cpuUsage.toFloat().coerceIn(0f, 100f)).takeLast(MAX_HISTORY_POINTS),
-                        ram = (current.history.ram + m.memoryUsage.toFloat().coerceIn(0f, 100f)).takeLast(MAX_HISTORY_POINTS),
-                        disk = (current.history.disk + m.diskUsage.toFloat().coerceIn(0f, 100f)).takeLast(MAX_HISTORY_POINTS)
+                        cpu = (current.history.cpu + newMetrics.cpuUsage.toFloat().coerceIn(0f, 100f)).takeLast(MAX_HISTORY_POINTS),
+                        ram = (current.history.ram + newMetrics.memoryUsage.toFloat().coerceIn(0f, 100f)).takeLast(MAX_HISTORY_POINTS),
+                        disk = (current.history.disk + newMetrics.diskUsage.toFloat().coerceIn(0f, 100f)).takeLast(MAX_HISTORY_POINTS)
                     )
                 } else {
                     current.history
@@ -378,7 +428,7 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
                         (containersResult as? ApiResult.Error)?.message
                             ?: (healthResult as? ApiResult.Error)?.message
                             ?: (metricsResult as? ApiResult.Error)?.message
-                            ?: "Servidor inacessível."
+                            ?: "Server unreachable."
                     }
                     isAuthFailed -> (containersResult as ApiResult.Error).message
                     containersResult is ApiResult.Error && !containersResult.isUnsupportedEndpoint -> {
@@ -407,6 +457,7 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
                     metricsUnsupported = metricsUnsupported,
                     metrics = newMetrics,
                     history = newHistory,
+                    storage = newStorage,
                     containers = newContainers,
                     selectedLogContainerId = selectedLogId
                 )
@@ -426,10 +477,10 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
     fun executeContainerAction(container: ContainerInfo, action: String) {
         val server = _uiState.value.activeServer ?: return
         val label = when (action) {
-            "start" -> "iniciado"
-            "stop" -> "parado"
-            "restart" -> "reiniciado"
-            else -> "atualizado"
+            "start" -> "started"
+            "stop" -> "stopped"
+            "restart" -> "restarted"
+            else -> "updated"
         }
 
         viewModelScope.launch {
@@ -437,13 +488,13 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
             val creds = serverRepository.getCredentials(server.id)
             if (creds == null) {
                 _uiState.update { it.copy(inFlightContainerId = null, inFlightAction = null) }
-                _snackbarEvents.emit("Credenciais indisponíveis neste aparelho.")
+                _snackbarEvents.emit("Credentials unavailable on this device.")
                 return@launch
             }
 
             when (val result = apiRepository.performContainerAction(server.baseUrl, creds, container.id, action)) {
                 is ApiResult.Success -> {
-                    _snackbarEvents.emit("${container.name} $label com sucesso.")
+                    _snackbarEvents.emit("${container.name} $label successfully.")
                     refreshNow(silent = true)
                 }
                 is ApiResult.Error -> {
@@ -452,6 +503,199 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
             }
             _uiState.update { it.copy(inFlightContainerId = null, inFlightAction = null) }
         }
+    }
+
+    // Editor Docker Compose YAML
+    fun openComposeEditor(container: ContainerInfo) {
+        _uiState.update {
+            it.copy(
+                composeEditor = ComposeEditorState(
+                    container = container,
+                    loading = true
+                )
+            )
+        }
+        viewModelScope.launch {
+            fetchComposeInternal(container)
+        }
+    }
+
+    fun closeComposeEditor() {
+        _uiState.update { it.copy(composeEditor = ComposeEditorState()) }
+    }
+
+    fun reloadComposeYaml() {
+        val target = _uiState.value.composeEditor.container ?: return
+        _uiState.update {
+            it.copy(
+                composeEditor = it.composeEditor.copy(
+                    loading = true,
+                    error = null,
+                    isUnsupported = false
+                )
+            )
+        }
+        viewModelScope.launch {
+            fetchComposeInternal(target)
+        }
+    }
+
+    fun updateComposeDraft(newYaml: String) {
+        _uiState.update { state ->
+            val current = state.composeEditor
+            val (valErr, valWarn) = validateComposeDraft(current.originalYaml, newYaml)
+            state.copy(
+                composeEditor = current.copy(
+                    draftYaml = newYaml,
+                    error = null,
+                    validationError = valErr,
+                    validationWarning = valWarn
+                )
+            )
+        }
+    }
+
+    fun discardComposeChanges() {
+        _uiState.update { state ->
+            val current = state.composeEditor
+            state.copy(
+                composeEditor = current.copy(
+                    draftYaml = current.originalYaml,
+                    error = null,
+                    validationError = null,
+                    validationWarning = null
+                )
+            )
+        }
+    }
+
+    fun saveComposeYaml() {
+        val server = _uiState.value.activeServer ?: return
+        val editor = _uiState.value.composeEditor
+        val container = editor.container ?: return
+        val (valErr, valWarn) = validateComposeDraft(editor.originalYaml, editor.draftYaml)
+        if (valErr != null) {
+            _uiState.update {
+                it.copy(
+                    composeEditor = it.composeEditor.copy(
+                        validationError = valErr,
+                        validationWarning = valWarn
+                    )
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(composeEditor = it.composeEditor.copy(saving = true, error = null))
+            }
+            val creds = serverRepository.getCredentials(server.id)
+            if (creds == null) {
+                _uiState.update {
+                    it.copy(
+                        composeEditor = it.composeEditor.copy(
+                            saving = false,
+                            error = "Credentials unavailable on this device."
+                        )
+                    )
+                }
+                return@launch
+            }
+
+            when (val res = apiRepository.updateComposeYaml(server.baseUrl, creds, container.id, editor.draftYaml)) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            composeEditor = it.composeEditor.copy(
+                                saving = false,
+                                originalYaml = editor.draftYaml,
+                                error = null,
+                                validationError = null,
+                                validationWarning = null
+                            )
+                        )
+                    }
+                    _snackbarEvents.emit("Stack \"${container.name}\" updated successfully.")
+                    refreshNow(silent = true)
+                }
+                is ApiResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            composeEditor = it.composeEditor.copy(
+                                saving = false,
+                                error = res.message
+                            )
+                        )
+                    }
+                    _snackbarEvents.emit(res.message)
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchComposeInternal(container: ContainerInfo) {
+        val server = _uiState.value.activeServer ?: return
+        val creds = serverRepository.getCredentials(server.id)
+        if (creds == null) {
+            _uiState.update {
+                it.copy(
+                    composeEditor = it.composeEditor.copy(
+                        loading = false,
+                        error = "Credentials unavailable on this device."
+                    )
+                )
+            }
+            return
+        }
+
+        when (val res = apiRepository.fetchComposeYaml(server.baseUrl, creds, container.id)) {
+            is ApiResult.Success -> {
+                _uiState.update {
+                    it.copy(
+                        composeEditor = it.composeEditor.copy(
+                            loading = false,
+                            originalYaml = res.data,
+                            draftYaml = res.data,
+                            error = null,
+                            isUnsupported = false,
+                            validationError = null,
+                            validationWarning = null
+                        )
+                    )
+                }
+            }
+            is ApiResult.Error -> {
+                _uiState.update {
+                    it.copy(
+                        composeEditor = it.composeEditor.copy(
+                            loading = false,
+                            error = res.message,
+                            isUnsupported = res.isUnsupportedEndpoint
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun validateComposeDraft(original: String, draft: String): Pair<String?, String?> {
+        if (draft.isBlank()) {
+            return "Docker Compose file cannot be empty." to null
+        }
+        val lines = draft.lines()
+        val tabLineIndex = lines.indexOfFirst { it.contains('\t') }
+        if (tabLineIndex >= 0) {
+            return "Invalid YAML on line ${tabLineIndex + 1}: use spaces instead of TAB characters." to null
+        }
+        val warnings = mutableListOf<String>()
+        if (original.contains("x-casaos:") && !draft.contains("x-casaos:")) {
+            warnings.add("The \"x-casaos:\" block was removed. Without it, the app may lose its icon or integration on the CasaOS dashboard.")
+        }
+        if (!draft.contains(Regex("(?m)^services\\s*:"))) {
+            warnings.add("The \"services:\" section was not found at the root of the file.")
+        }
+        return null to warnings.joinToString(" ").takeIf { it.isNotBlank() }
     }
 
     // Logs
@@ -496,7 +740,7 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
             _uiState.update {
                 it.copy(
                     logsLoading = false,
-                    logsError = "Credenciais indisponíveis neste aparelho."
+                    logsError = "Credentials unavailable on this device."
                 )
             }
             return
@@ -607,13 +851,13 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
 
         if (cleanUser.isEmpty()) {
             _uiState.update {
-                it.copy(loginAttempt = LoginAttemptState.Failed("Informe seu usuário."))
+                it.copy(loginAttempt = LoginAttemptState.Failed("Enter your username."))
             }
             return
         }
         if (editingId == null && password.isEmpty()) {
             _uiState.update {
-                it.copy(loginAttempt = LoginAttemptState.Failed("Informe sua senha."))
+                it.copy(loginAttempt = LoginAttemptState.Failed("Enter your password."))
             }
             return
         }
@@ -629,7 +873,7 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
 
             if (passwordToUse.isEmpty()) {
                 _uiState.update {
-                    it.copy(loginAttempt = LoginAttemptState.Failed("Informe sua senha."))
+                    it.copy(loginAttempt = LoginAttemptState.Failed("Enter your password."))
                 }
                 return@launch
             }
@@ -648,7 +892,7 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
                             activateImmediately = activateImmediately,
                             initialLatencyMs = loginResult.latencyMs
                         )
-                        _snackbarEvents.emit("Conectado a \"$finalName\" como $cleanUser.")
+                        _snackbarEvents.emit("Connected to \"$finalName\" as $cleanUser.")
                     } else {
                         serverRepository.updateServer(
                             id = editingId,
@@ -662,7 +906,7 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
                         if (activateImmediately) {
                             serverRepository.setActiveServer(editingId)
                         }
-                        _snackbarEvents.emit("Servidor \"$finalName\" atualizado.")
+                        _snackbarEvents.emit("Server \"$finalName\" updated.")
                         refreshNow()
                     }
                     resetServerFormState()
@@ -680,18 +924,18 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
     fun activateServer(server: ServerProfile) {
         viewModelScope.launch {
             serverRepository.setActiveServer(server.id)
-            _snackbarEvents.emit("Conectando a \"${server.name}\"…")
+            _snackbarEvents.emit("Connecting to \"${server.name}\"…")
         }
     }
 
     fun deleteServer(server: ServerProfile) {
         viewModelScope.launch {
             serverRepository.deleteServer(server.id)
-            _snackbarEvents.emit("Servidor \"${server.name}\" removido.")
+            _snackbarEvents.emit("Server \"${server.name}\" removed.")
         }
     }
 
-    // Preferências
+    // Preferences
     fun setPollingInterval(seconds: Int) {
         viewModelScope.launch { preferencesRepository.setPollingInterval(seconds) }
     }
@@ -710,7 +954,7 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
 
     fun clearMetricHistory() {
         _uiState.update { it.copy(history = MetricHistory()) }
-        viewModelScope.launch { _snackbarEvents.emit("Histórico de métricas limpo.") }
+        viewModelScope.launch { _snackbarEvents.emit("Metrics history cleared.") }
     }
 
     fun emitMessage(message: String) {

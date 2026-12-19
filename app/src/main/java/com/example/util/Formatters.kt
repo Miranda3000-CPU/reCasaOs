@@ -20,21 +20,21 @@ object Formatters {
     fun normalizeAndValidateUrl(rawInput: String): UrlValidationResult {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) {
-            return UrlValidationResult.Invalid("Informe o endereço do servidor (ex.: http://192.168.1.6).")
+            return UrlValidationResult.Invalid("Enter the server address (e.g. http://192.168.1.6).")
         }
 
-        // Remove fragmentos de SPA (ex.: http://192.168.1.6/#/login -> http://192.168.1.6)
+        // Remove SPA fragments (e.g. http://192.168.1.6/#/login -> http://192.168.1.6)
         val withoutFragment = trimmed.substringBefore("#").substringBefore("?").trim()
         if (withoutFragment.isEmpty()) {
-            return UrlValidationResult.Invalid("Endereço de servidor inválido.")
+            return UrlValidationResult.Invalid("Invalid server address.")
         }
 
-        // Se o usuário digitou apenas IP/domínio (ex.: 192.168.1.6), assume http://
+        // Assume http:// if user entered only an IP or domain
         val withScheme = when {
             withoutFragment.startsWith("http://", ignoreCase = true) ||
                 withoutFragment.startsWith("https://", ignoreCase = true) -> withoutFragment
             withoutFragment.contains("://") -> {
-                return UrlValidationResult.Invalid("Use apenas protocolos http:// ou https://.")
+                return UrlValidationResult.Invalid("Only http:// and https:// protocols are supported.")
             }
             else -> "http://$withoutFragment"
         }
@@ -44,13 +44,13 @@ object Formatters {
             val scheme = uri.scheme?.lowercase(Locale.ROOT)
             val host = uri.host
             if (scheme != "http" && scheme != "https") {
-                return UrlValidationResult.Invalid("Use apenas protocolos http:// ou https://.")
+                return UrlValidationResult.Invalid("Only http:// and https:// protocols are supported.")
             }
             if (host.isNullOrBlank()) {
-                return UrlValidationResult.Invalid("Endereço de host inválido. Verifique o IP ou domínio.")
+                return UrlValidationResult.Invalid("Invalid host address. Check the IP or domain.")
             }
             if (uri.port != -1 && uri.port !in 1..65535) {
-                return UrlValidationResult.Invalid("Porta inválida. Use um valor entre 1 e 65535.")
+                return UrlValidationResult.Invalid("Invalid port. Use a value between 1 and 65535.")
             }
             val portSuffix = if (uri.port != -1) ":${uri.port}" else ""
             val cleanBase = "$scheme://$host$portSuffix/"
@@ -60,7 +60,7 @@ object Formatters {
                 host = host
             )
         } catch (_: Exception) {
-            UrlValidationResult.Invalid("Formato de URL inválido. Ex.: http://192.168.1.6")
+            UrlValidationResult.Invalid("Invalid URL format. e.g. http://192.168.1.6")
         }
     }
 
@@ -90,21 +90,20 @@ object Formatters {
             value /= 1024.0
             index++
         }
-        val localePt = Locale.forLanguageTag("pt-BR")
+        val locale = Locale.getDefault()
         return if (index <= 1) {
-            String.format(localePt, "%.0f %s", value, units[index])
+            String.format(locale, "%.0f %s", value, units[index])
         } else {
-            String.format(localePt, "%.1f %s", value, units[index])
+            String.format(locale, "%.1f %s", value, units[index])
         }
     }
 
     fun formatPercent(value: Double): String {
-        val localePt = Locale.forLanguageTag("pt-BR")
-        return String.format(localePt, "%.1f%%", value.coerceIn(0.0, 100.0))
+        return String.format(Locale.getDefault(), "%.1f%%", value.coerceIn(0.0, 100.0))
     }
 
     fun formatClockTime(millis: Long): String {
-        val formatter = SimpleDateFormat("HH:mm:ss", Locale.forLanguageTag("pt-BR"))
+        val formatter = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
         return formatter.format(Date(millis))
     }
 

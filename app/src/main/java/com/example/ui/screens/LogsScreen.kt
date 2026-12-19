@@ -264,7 +264,7 @@ fun LogsScreen(
                         IconButton(onClick = { onSearchChange("") }) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,
-                                contentDescription = "Limpar filtro",
+                                contentDescription = stringResource(R.string.logs_clear_filter),
                                 tint = TextSecondary
                             )
                         }
