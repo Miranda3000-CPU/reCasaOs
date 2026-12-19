@@ -34,6 +34,12 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Cache Robolectric SDK artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: robolectric-sdk-${{ runner.os }}-api-36-v1
+
       - name: Generate temporary debug keystore
         run: |
           if [ ! -f debug.keystore ]; then
@@ -52,6 +58,8 @@ jobs:
 
       - name: Run unit tests and build debug APK
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
 
       - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
