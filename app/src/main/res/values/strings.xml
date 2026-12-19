@@ -1,0 +1,118 @@
+<resources>
+    <string name="app_name">ReCasaOS</string>
+    <string name="app_subtitle">CONTROL CENTER</string>
+
+    <!-- Navegação -->
+    <string name="nav_dashboard">Painel</string>
+    <string name="nav_containers">Containers</string>
+    <string name="nav_logs">Logs</string>
+    <string name="nav_servers">Servidores</string>
+    <string name="nav_settings">Ajustes</string>
+
+    <!-- Status e protocolos -->
+    <string name="status_online">Online</string>
+    <string name="status_offline">Offline</string>
+    <string name="status_connecting">Conectando…</string>
+    <string name="status_error">Erro de conexão</string>
+    <string name="badge_https">HTTPS · Criptografado</string>
+    <string name="badge_http_local">HTTP · LAN/Tailscale</string>
+    <string name="badge_key_protected">Credenciais protegidas</string>
+
+    <!-- Onboarding / Conexão -->
+    <string name="welcome_title">Conecte seu servidor ReCasaOS</string>
+    <string name="welcome_body">Informe o endereço do servidor na rede local, Tailscale ou HTTPS. Assim que estiver alcançável, entre com seu usuário e senha.</string>
+    <string name="field_server_name">Nome do servidor</string>
+    <string name="field_server_name_hint">Ex.: CasaOS Principal</string>
+    <string name="field_server_url">Endereço do servidor (HTTP ou HTTPS)</string>
+    <string name="field_server_url_hint">Ex.: http://192.168.1.6</string>
+    <string name="field_username">Usuário</string>
+    <string name="field_username_hint">Seu usuário do servidor</string>
+    <string name="field_password">Senha</string>
+    <string name="field_password_hint">Sua senha de acesso</string>
+    <string name="action_check_reachable">Verificar endereço</string>
+    <string name="action_checking_reachable">Verificando…</string>
+    <string name="action_change_address">Trocar endereço</string>
+    <string name="action_test_connection">Testar login</string>
+    <string name="action_connect_save">Entrar e conectar</string>
+    <string name="action_save_anyway">Salvar servidor</string>
+    <string name="step_1_address">1. Endereço do servidor</string>
+    <string name="step_2_credentials">2. Usuário e senha</string>
+    <string name="http_security_note">Tráfego HTTP permitido para LAN e Tailscale. Para acesso pela internet pública, use VPN (Tailscale/WireGuard) ou proxy HTTPS.</string>
+    <string name="security_footer">Seu usuário e senha ficam criptografados localmente neste aparelho com Android Keystore.</string>
+
+    <!-- Dashboard -->
+    <string name="section_monitoring">MONITORAMENTO EM TEMPO REAL</string>
+    <string name="section_summary">RESUMO DOS CONTAINERS</string>
+    <string name="section_attention">CONTAINERS EM DESTAQUE</string>
+    <string name="metric_cpu">CPU</string>
+    <string name="metric_ram">RAM</string>
+    <string name="metric_disk">DISCO</string>
+    <string name="containers_active">Ativos</string>
+    <string name="containers_stopped">Parados</string>
+    <string name="containers_total">Total</string>
+    <string name="action_refresh">Atualizar agora</string>
+    <string name="action_retry">Tentar novamente</string>
+    <string name="last_updated_fmt">Atualizado às %1$s</string>
+    <string name="latency_fmt">%1$d ms</string>
+    <string name="metrics_empty">Aguardando primeira leitura do servidor…</string>
+
+    <!-- Containers -->
+    <string name="search_containers_hint">Buscar por nome ou imagem…</string>
+    <string name="filter_all">Todos</string>
+    <string name="filter_running">Em execução</string>
+    <string name="filter_stopped">Parados</string>
+    <string name="action_start">Iniciar</string>
+    <string name="action_stop">Parar</string>
+    <string name="action_restart">Reiniciar</string>
+    <string name="action_view_logs">Ver logs</string>
+    <string name="action_details">Detalhes</string>
+    <string name="confirm_stop_title">Parar container?</string>
+    <string name="confirm_stop_body">O serviço \"%1$s\" ficará indisponível até ser iniciado novamente.</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="containers_empty_title">Nenhum container encontrado</string>
+    <string name="containers_empty_body">Ajuste os filtros ou verifique se o Docker Engine está em execução no servidor.</string>
+    <string name="container_id_label">ID do container</string>
+    <string name="container_image_label">Imagem</string>
+    <string name="container_state_label">Estado</string>
+    <string name="container_status_label">Status</string>
+
+    <!-- Logs -->
+    <string name="logs_select_container">Selecionar container</string>
+    <string name="logs_search_hint">Filtrar linhas…</string>
+    <string name="logs_auto_refresh">Auto</string>
+    <string name="logs_copy">Copiar logs</string>
+    <string name="logs_copied">Logs copiados para a área de transferência.</string>
+    <string name="logs_empty_title">Sem linhas de log</string>
+    <string name="logs_empty_body">Selecione um container acima para consultar os registros recentes.</string>
+    <string name="logs_unsupported_title">Endpoint de logs não disponível</string>
+    <string name="logs_unsupported_body">O servidor respondeu que a rota GET /api/containers/{id}/logs ainda não está exposta no backend. Adicione esse endpoint para visualizar logs aqui em tempo real.</string>
+    <string name="logs_scroll_bottom">Ir ao final</string>
+
+    <!-- Servidores -->
+    <string name="servers_title">Servidores cadastrados</string>
+    <string name="action_add_server">Adicionar servidor</string>
+    <string name="action_edit_server">Editar servidor</string>
+    <string name="action_delete_server">Excluir</string>
+    <string name="action_set_active">Conectar</string>
+    <string name="server_active_badge">Ativo</string>
+    <string name="confirm_delete_title">Excluir servidor?</string>
+    <string name="confirm_delete_body">O perfil \"%1$s\" e suas credenciais salvas serão removidos deste dispositivo.</string>
+    <string name="servers_empty_title">Nenhum servidor salvo</string>
+    <string name="servers_empty_body">Adicione seu servidor ReCasaOS com endereço HTTP/HTTPS, usuário e senha.</string>
+
+    <!-- Ajustes -->
+    <string name="settings_polling_title">Atualização automática</string>
+    <string name="settings_polling_subtitle">Intervalo entre leituras em primeiro plano</string>
+    <string name="settings_confirm_stop_title">Confirmar antes de parar</string>
+    <string name="settings_confirm_stop_subtitle">Solicita confirmação ao parar um container</string>
+    <string name="settings_compact_title">Cards compactos</string>
+    <string name="settings_compact_subtitle">Exibe mais containers por tela</string>
+    <string name="settings_autoscroll_title">Rolar logs automaticamente</string>
+    <string name="settings_autoscroll_subtitle">Acompanha sempre as linhas mais recentes</string>
+    <string name="settings_security_section">SEGURANÇA E REDE</string>
+    <string name="settings_clear_history">Limpar histórico em memória</string>
+    <string name="settings_history_cleared">Histórico de métricas limpo.</string>
+    <string name="settings_about_section">APLICATIVO</string>
+    <string name="settings_version_label">Versão</string>
+    <string name="settings_protocol_note">HTTP liberado para redes locais, Tailscale e WireGuard. Use HTTPS ao expor via proxy reverso.</string>
+</resources>

@@ -1,0 +1,301 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.R
+import com.example.ui.theme.AmberWarning
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.ElectricBlueSoft
+import com.example.ui.theme.GraphiteBorder
+import com.example.ui.theme.GraphiteCard
+import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.TextTertiary
+import com.example.viewmodel.ControlCenterUiState
+
+@Composable
+fun SettingsScreen(
+    state: ControlCenterUiState,
+    onPollingIntervalChange: (Int) -> Unit,
+    onConfirmBeforeStopChange: (Boolean) -> Unit,
+    onCompactCardsChange: (Boolean) -> Unit,
+    onAutoScrollLogsChange: (Boolean) -> Unit,
+    onClearHistory: () -> Unit
+) {
+    val prefs = state.preferences
+    val intervals = listOf(3 to "3s", 5 to "5s", 10 to "10s", 30 to "30s", 0 to "Pausado")
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("settings_list"),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Text(
+                text = stringResource(R.string.nav_settings),
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        // Intervalo de polling
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = GraphiteCard),
+                border = BorderStroke(1.dp, GraphiteBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_polling_title),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_polling_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        intervals.forEach { (seconds, label) ->
+                            FilterChip(
+                                selected = prefs.pollingIntervalSec == seconds,
+                                onClick = { onPollingIntervalChange(seconds) },
+                                label = { Text(label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ElectricBlueSoft,
+                                    selectedLabelColor = ElectricBlue
+                                ),
+                                modifier = Modifier.testTag("polling_chip_$seconds")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Toggles de interface e segurança operacional
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = GraphiteCard),
+                border = BorderStroke(1.dp, GraphiteBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    SettingsSwitchRow(
+                        title = stringResource(R.string.settings_confirm_stop_title),
+                        subtitle = stringResource(R.string.settings_confirm_stop_subtitle),
+                        checked = prefs.confirmBeforeStop,
+                        onCheckedChange = onConfirmBeforeStopChange,
+                        testTag = "switch_confirm_stop"
+                    )
+                    HorizontalDivider(color = GraphiteBorder)
+                    SettingsSwitchRow(
+                        title = stringResource(R.string.settings_compact_title),
+                        subtitle = stringResource(R.string.settings_compact_subtitle),
+                        checked = prefs.compactCards,
+                        onCheckedChange = onCompactCardsChange,
+                        testTag = "switch_compact_cards"
+                    )
+                    HorizontalDivider(color = GraphiteBorder)
+                    SettingsSwitchRow(
+                        title = stringResource(R.string.settings_autoscroll_title),
+                        subtitle = stringResource(R.string.settings_autoscroll_subtitle),
+                        checked = prefs.autoScrollLogs,
+                        onCheckedChange = onAutoScrollLogsChange,
+                        testTag = "switch_autoscroll_logs"
+                    )
+                }
+            }
+        }
+
+        // Segurança e rede
+        item {
+            Text(
+                text = stringResource(R.string.settings_security_section),
+                style = MaterialTheme.typography.labelMedium,
+                color = TextTertiary
+            )
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = GraphiteCard),
+                border = BorderStroke(1.dp, GraphiteBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Icon(
+                            imageVector = Icons.Outlined.Shield,
+                            contentDescription = null,
+                            tint = ElectricBlue,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(R.string.security_footer),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.Top) {
+                        Icon(
+                            imageVector = Icons.Outlined.LockOpen,
+                            contentDescription = null,
+                            tint = AmberWarning,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(R.string.settings_protocol_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onClearHistory,
+                        border = BorderStroke(1.dp, GraphiteBorder),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("clear_history_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CleaningServices,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.settings_clear_history))
+                    }
+                }
+            }
+        }
+
+        // Sobre
+        item {
+            Text(
+                text = stringResource(R.string.settings_about_section),
+                style = MaterialTheme.typography.labelMedium,
+                color = TextTertiary
+            )
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = GraphiteCard),
+                border = BorderStroke(1.dp, GraphiteBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${stringResource(R.string.app_name)} ${stringResource(R.string.app_subtitle)}",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = "${stringResource(R.string.settings_version_label)} ${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        item { Spacer(Modifier.height(12.dp)) }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.titleSmall)
+            Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = ElectricBlue
+            ),
+            modifier = Modifier.testTag(testTag)
+        )
+    }
+}
