@@ -9,6 +9,8 @@ import com.example.data.remote.ReCasaOsApiFactory
 import com.example.data.remote.ReCasaOsApiService
 import com.example.data.remote.SystemMetrics
 import com.example.util.Formatters
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.ConnectException
@@ -22,10 +24,21 @@ data class LoginSuccessResult(
     val warning: String? = null
 )
 
+private enum class DetectedBackendMode {
+    UNKNOWN,
+    CASAOS_V2_APPGRID,
+    CASAOS_V2_COMPOSE,
+    CASAOS_V1_CONTAINER,
+    CASAOS_V1_CONTAINERS_PLURAL,
+    CASAOS_V1_APPS,
+    KTOR_API
+}
+
 class ReCasaOsRepository {
 
     private var cachedKey: String? = null
     private var cachedService: ReCasaOsApiService? = null
+    private var detectedModeByUrl: MutableMap<String, DetectedBackendMode> = mutableMapOf()
 
     private fun serviceFor(baseUrl: String, credentials: ServerAuthCredentials?): ReCasaOsApiService {
         val credHash = credentials?.let {
@@ -51,7 +64,6 @@ class ReCasaOsRepository {
         val start = SystemClock.elapsedRealtime()
         return executeSafely(baseUrl) {
             val anonService = serviceFor(baseUrl, null)
-            // Primeiro testa a raiz (funciona com CasaOS /#/login, proxies e backends Ktor)
             val rootResp = anonService.pingRoot()
             rootResp.body()?.close()
             rootResp.errorBody()?.close()
@@ -85,7 +97,7 @@ class ReCasaOsRepository {
                 )
             }
 
-            // 2. Se não obteve token, tenta rota Ktor /api/auth/login
+            // 2. Fallback para rota Ktor /api/auth/login
             if (extractedToken == null) {
                 val apiLogin = anonService.loginApi(req)
                 val apiBody = apiLogin.body()?.string().orEmpty()
@@ -106,7 +118,7 @@ class ReCasaOsRepository {
                 bearerToken = extractedToken
             )
 
-            // 3. Verifica acesso aos containers (CasaOS /v1/containers ou Ktor /api/containers)
+            // 3. Verifica acesso aos containers/apps (detecta automaticamente CasaOS v2, v1 ou Ktor)
             val containersCheck = fetchContainers(baseUrl, creds)
             val latency = (SystemClock.elapsedRealtime() - start).coerceAtLeast(1L)
             when (containersCheck) {
@@ -166,7 +178,7 @@ class ReCasaOsRepository {
         return executeSafely(baseUrl) {
             val service = serviceFor(baseUrl, credentials)
 
-            // Tenta CasaOS /v1/sys/utilization
+            // CasaOS /v1/sys/utilization
             val casaResp = service.casaOsUtilization()
             val casaBody = casaResp.body()?.string().orEmpty()
             casaResp.errorBody()?.close()
@@ -189,6 +201,7 @@ class ReCasaOsRepository {
                     return@executeSafely ApiResult.Success(parsed, latency)
                 }
             }
+
             if (apiResp.code() in setOf(401, 403) || casaResp.code() in setOf(401, 403)) {
                 httpError(401, "metrics")
             } else {
@@ -205,34 +218,69 @@ class ReCasaOsRepository {
         val start = SystemClock.elapsedRealtime()
         return executeSafely(baseUrl) {
             val service = serviceFor(baseUrl, credentials)
+            val knownMode = detectedModeByUrl[baseUrl]
 
-            // Tenta Ktor /api/containers
-            val apiResp = service.containers()
-            val apiBody = apiResp.body()?.string().orEmpty()
-            apiResp.errorBody()?.close()
-            if (apiResp.isSuccessful && isJsonPayload(apiBody)) {
-                val list = parseContainersJson(apiBody)
-                if (list != null) {
-                    val latency = (SystemClock.elapsedRealtime() - start).coerceAtLeast(1L)
-                    return@executeSafely ApiResult.Success(list, latency)
+            // Se já descobrimos o modo antes, tenta ele primeiro para evitar 404s no polling
+            val orderedModes = buildList {
+                if (knownMode != null && knownMode != DetectedBackendMode.UNKNOWN) {
+                    add(knownMode)
+                }
+                addAll(
+                    listOf(
+                        DetectedBackendMode.CASAOS_V2_APPGRID,
+                        DetectedBackendMode.CASAOS_V2_COMPOSE,
+                        DetectedBackendMode.CASAOS_V1_CONTAINER,
+                        DetectedBackendMode.CASAOS_V1_APPS,
+                        DetectedBackendMode.KTOR_API,
+                        DetectedBackendMode.CASAOS_V1_CONTAINERS_PLURAL
+                    ).filter { it != knownMode }
+                )
+            }
+
+            var authErrorCode: Int? = null
+            var lastCode: Int? = null
+
+            for (mode in orderedModes) {
+                val resp = when (mode) {
+                    DetectedBackendMode.CASAOS_V2_APPGRID -> service.casaOsV2AppGrid()
+                    DetectedBackendMode.CASAOS_V2_COMPOSE -> service.casaOsV2Compose()
+                    DetectedBackendMode.CASAOS_V1_CONTAINER -> service.casaOsV1Container()
+                    DetectedBackendMode.CASAOS_V1_APPS -> service.casaOsV1Apps()
+                    DetectedBackendMode.KTOR_API -> service.containers()
+                    DetectedBackendMode.CASAOS_V1_CONTAINERS_PLURAL -> service.casaOsV1ContainersPlural()
+                    DetectedBackendMode.UNKNOWN -> continue
+                }
+                val body = resp.body()?.string().orEmpty()
+                resp.errorBody()?.close()
+                lastCode = resp.code()
+
+                if (resp.code() == 401 || resp.code() == 403) {
+                    authErrorCode = resp.code()
+                    continue
+                }
+
+                if (resp.isSuccessful && isJsonPayload(body)) {
+                    val parsed = parseContainersJson(body, mode)
+                    if (parsed != null) {
+                        detectedModeByUrl[baseUrl] = mode
+                        val latency = (SystemClock.elapsedRealtime() - start).coerceAtLeast(1L)
+                        return@executeSafely ApiResult.Success(parsed, latency)
+                    }
                 }
             }
-            if (apiResp.code() == 401 || apiResp.code() == 403) {
-                return@executeSafely httpError(apiResp.code(), "containers")
-            }
 
-            // Fallback CasaOS /v1/containers
-            val casaResp = service.casaOsContainers()
-            val casaBody = casaResp.body()?.string().orEmpty()
-            casaResp.errorBody()?.close()
-            val latency = (SystemClock.elapsedRealtime() - start).coerceAtLeast(1L)
-            if (casaResp.isSuccessful && isJsonPayload(casaBody)) {
-                val list = parseContainersJson(casaBody)
-                if (list != null) {
-                    return@executeSafely ApiResult.Success(list, latency)
-                }
+            if (authErrorCode != null) {
+                return@executeSafely httpError(authErrorCode, "containers")
             }
-            httpError(casaResp.code(), "containers")
+            if (lastCode == 404 || lastCode == null) {
+                ApiResult.Error(
+                    message = "Nenhum endpoint de apps/containers encontrado neste servidor (tentei /v2/app_management/web/appgrid, /v2/app_management/compose, /v1/container, /v1/apps e /api/containers).",
+                    httpCode = lastCode ?: 404,
+                    isUnsupportedEndpoint = true
+                )
+            } else {
+                httpError(lastCode, "containers")
+            }
         }
     }
 
@@ -248,19 +296,50 @@ class ReCasaOsRepository {
         }
         return executeSafely(baseUrl) {
             val service = serviceFor(baseUrl, credentials)
+            val jsonMedia = "application/json; charset=utf-8".toMediaType()
+            val v2Body = "\"$action\"".toRequestBody(jsonMedia)
+            val v1Body = JSONObject().put("state", action).toString().toRequestBody(jsonMedia)
+
+            // 1. CasaOS v2 compose status (PUT com "start" | "stop" | "restart")
+            val v2Status = service.casaOsV2ComposeStatus(containerId, v2Body)
+            v2Status.body()?.close()
+            v2Status.errorBody()?.close()
+            if (v2Status.isSuccessful) {
+                return@executeSafely ApiResult.Success(ApiMessage("Operação executada"))
+            }
+
+            // 2. CasaOS v2 compose action POST
+            val v2Action = service.casaOsV2ComposeAction(containerId, action)
+            v2Action.body()?.close()
+            v2Action.errorBody()?.close()
+            if (v2Action.isSuccessful) {
+                return@executeSafely ApiResult.Success(ApiMessage("Operação executada"))
+            }
+
+            // 3. CasaOS v1 container state (PUT {"state": ...})
+            val v1State = service.casaOsV1ContainerState(containerId, v1Body)
+            v1State.body()?.close()
+            v1State.errorBody()?.close()
+            if (v1State.isSuccessful) {
+                return@executeSafely ApiResult.Success(ApiMessage("Operação executada"))
+            }
+
+            // 4. CasaOS v1 container action POST
+            val v1Action = service.casaOsV1ContainerAction(containerId, action)
+            v1Action.body()?.close()
+            v1Action.errorBody()?.close()
+            if (v1Action.isSuccessful) {
+                return@executeSafely ApiResult.Success(ApiMessage("Operação executada"))
+            }
+
+            // 5. Ktor /api/containers/{id}/{action}
             val apiResp = service.containerAction(containerId, action)
             apiResp.body()?.close()
             apiResp.errorBody()?.close()
             if (apiResp.isSuccessful) {
-                return@executeSafely ApiResult.Success(ApiMessage("Operação executada"))
-            }
-            val casaResp = service.casaOsContainerAction(containerId, action)
-            casaResp.body()?.close()
-            casaResp.errorBody()?.close()
-            if (casaResp.isSuccessful) {
                 ApiResult.Success(ApiMessage("Operação executada"))
             } else {
-                httpError(casaResp.code(), "action")
+                httpError(apiResp.code(), "action")
             }
         }
     }
@@ -273,36 +352,44 @@ class ReCasaOsRepository {
     ): ApiResult<List<String>> {
         return executeSafely(baseUrl) {
             val service = serviceFor(baseUrl, credentials)
-            val apiResp = service.containerLogs(containerId, tail)
-            val apiBody = apiResp.body()?.string().orEmpty()
-            apiResp.errorBody()?.close()
-            if (apiResp.isSuccessful && !apiBody.trimStart().startsWith("<!doctype", ignoreCase = true) && !apiBody.trimStart().startsWith("<html", ignoreCase = true)) {
-                return@executeSafely ApiResult.Success(parseLogLines(apiBody))
-            }
+            val candidates: List<suspend () -> retrofit2.Response<okhttp3.ResponseBody>> = listOf(
+                { service.casaOsV2ComposeLogs(containerId, tail) },
+                { service.casaOsV1ContainerLogs(containerId, tail) },
+                { service.containerLogs(containerId, tail) },
+                { service.casaOsV1ContainersPluralLogs(containerId, tail) }
+            )
 
-            val casaResp = service.casaOsContainerLogs(containerId, tail)
-            val casaBody = casaResp.body()?.string().orEmpty()
-            casaResp.errorBody()?.close()
-            if (casaResp.isSuccessful && !casaBody.trimStart().startsWith("<!doctype", ignoreCase = true) && !casaBody.trimStart().startsWith("<html", ignoreCase = true)) {
-                ApiResult.Success(parseLogLines(casaBody))
-            } else {
-                val code = casaResp.code()
-                if (code == 404 || code == 405 || code == 501 || casaBody.trimStart().startsWith("<")) {
-                    ApiResult.Error(
-                        message = "O backend ainda não expõe a rota de logs para este container.",
-                        httpCode = code,
-                        isUnsupportedEndpoint = true
-                    )
-                } else {
-                    httpError(code, "logs")
+            var lastCode = 404
+            for (call in candidates) {
+                val resp = call()
+                val body = resp.body()?.string().orEmpty()
+                resp.errorBody()?.close()
+                lastCode = resp.code()
+
+                if (resp.isSuccessful && !looksLikeHtml(body)) {
+                    return@executeSafely ApiResult.Success(parseLogLines(body))
+                }
+                if (lastCode == 401 || lastCode == 403) {
+                    return@executeSafely httpError(lastCode, "logs")
                 }
             }
+
+            ApiResult.Error(
+                message = "Este servidor não expõe logs para este app/container (HTTP $lastCode).",
+                httpCode = lastCode,
+                isUnsupportedEndpoint = true
+            )
         }
     }
 
     private fun isJsonPayload(raw: String): Boolean {
         val t = raw.trimStart()
         return t.startsWith("{") || t.startsWith("[")
+    }
+
+    private fun looksLikeHtml(raw: String): Boolean {
+        val t = raw.trimStart()
+        return t.startsWith("<!doctype", ignoreCase = true) || t.startsWith("<html", ignoreCase = true)
     }
 
     private fun extractToken(raw: String): String? {
@@ -327,7 +414,6 @@ class ReCasaOsRepository {
         if (!trimmed.startsWith("{")) return null
         return try {
             val root = JSONObject(trimmed)
-            // Formato Ktor: {"cpuUsage": ..., "memoryTotal": ..., "memoryUsed": ..., ...}
             if (root.has("cpuUsage")) {
                 return SystemMetrics(
                     cpuUsage = root.optDouble("cpuUsage", 0.0),
@@ -339,7 +425,6 @@ class ReCasaOsRepository {
                     diskUsage = root.optDouble("diskUsage", 0.0)
                 )
             }
-            // Formato CasaOS: {"data": {"cpu": {"percent": ...}, "mem": {"total": ..., "used": ..., "usedPercent": ...}}}
             val data = root.optJSONObject("data") ?: root
             val cpuObj = data.optJSONObject("cpu")
             val memObj = data.optJSONObject("mem")
@@ -348,7 +433,10 @@ class ReCasaOsRepository {
             if (cpuObj != null || memObj != null) {
                 val memTotal = memObj?.optLong("total", 0L) ?: 0L
                 val memUsed = memObj?.optLong("used", 0L) ?: 0L
-                val memPct = memObj?.optDouble("usedPercent", if (memTotal > 0) memUsed * 100.0 / memTotal else 0.0) ?: 0.0
+                val memPct = memObj?.optDouble(
+                    "usedPercent",
+                    if (memTotal > 0) memUsed * 100.0 / memTotal else 0.0
+                ) ?: 0.0
                 val diskTotal = firstStorage?.optLong("size", 0L) ?: 0L
                 val diskUsed = firstStorage?.optLong("used", 0L) ?: 0L
                 val diskPct = if (diskTotal > 0) diskUsed * 100.0 / diskTotal else 0.0
@@ -369,33 +457,109 @@ class ReCasaOsRepository {
         }
     }
 
-    private fun parseContainersJson(raw: String): List<ContainerInfo>? {
+    private fun parseContainersJson(raw: String, mode: DetectedBackendMode): List<ContainerInfo>? {
         val trimmed = raw.trim()
         return try {
-            val array = when {
-                trimmed.startsWith("[") -> JSONArray(trimmed)
-                trimmed.startsWith("{") -> {
-                    val obj = JSONObject(trimmed)
-                    obj.optJSONArray("data") ?: obj.optJSONArray("containers") ?: return null
+            // /v2/app_management/compose às vezes retorna mapa {"data": {"appname": {...}}}
+            if (trimmed.startsWith("{")) {
+                val obj = JSONObject(trimmed)
+                val dataObj = obj.optJSONObject("data")
+                if (dataObj != null) {
+                    val listFromMap = dataObj.optJSONArray("list")
+                        ?: dataObj.optJSONArray("containers")
+                        ?: dataObj.optJSONArray("apps")
+                    if (listFromMap != null) {
+                        return parseContainerArray(listFromMap, mode)
+                    }
+                    // Mapa chaveado por nome do compose app
+                    if (mode == DetectedBackendMode.CASAOS_V2_COMPOSE) {
+                        val keys = dataObj.keys()
+                        val result = mutableListOf<ContainerInfo>()
+                        while (keys.hasNext()) {
+                            val key = keys.next()
+                            val appObj = dataObj.optJSONObject(key) ?: continue
+                            result.add(parseSingleItem(appObj, fallbackId = key))
+                        }
+                        return result
+                    }
                 }
-                else -> return null
+                val directArr = obj.optJSONArray("data")
+                    ?: obj.optJSONArray("containers")
+                    ?: obj.optJSONArray("apps")
+                    ?: return null
+                return parseContainerArray(directArr, mode)
+            } else if (trimmed.startsWith("[")) {
+                return parseContainerArray(JSONArray(trimmed), mode)
+            } else {
+                null
             }
-            List(array.length()) { index ->
-                val item = array.optJSONObject(index) ?: return@List null
-                val rawName = item.optString("name").ifBlank {
-                    item.optJSONArray("names")?.optString(0).orEmpty()
-                }.removePrefix("/")
-                val id = item.optString("id").ifBlank { item.optString("Id") }
-                ContainerInfo(
-                    id = id,
-                    name = rawName.ifBlank { id.take(12) },
-                    image = item.optString("image").ifBlank { item.optString("Image") },
-                    state = item.optString("state").ifBlank { item.optString("State", "unknown") },
-                    status = item.optString("status").ifBlank { item.optString("Status") }
-                )
-            }.filterNotNull()
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun parseContainerArray(array: JSONArray, mode: DetectedBackendMode): List<ContainerInfo> {
+        val result = mutableListOf<ContainerInfo>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            result.add(parseSingleItem(item, fallbackId = "app_$i"))
+        }
+        return result
+    }
+
+    private fun parseSingleItem(item: JSONObject, fallbackId: String): ContainerInfo {
+        val id = item.optString("name")
+            .ifBlank { item.optString("id") }
+            .ifBlank { item.optString("Id") }
+            .ifBlank { fallbackId }
+
+        val localizedTitle = extractLocalizedTitle(item.opt("title"))
+        val rawName = localizedTitle
+            ?: item.optString("name").takeIf { it.isNotBlank() }
+            ?: item.optJSONArray("names")?.optString(0)?.removePrefix("/")?.takeIf { it.isNotBlank() }
+            ?: id
+
+        val image = item.optString("image")
+            .ifBlank { item.optString("Image") }
+            .ifBlank { item.optString("app_type").takeIf { it.isNotBlank() }?.let { "CasaOS ($it)" } ?: "Docker Compose" }
+
+        val rawState = item.optString("status")
+            .ifBlank { item.optString("state") }
+            .ifBlank { item.optString("State") }
+            .ifBlank { "unknown" }
+
+        val normalizedState = when {
+            rawState.contains("running", ignoreCase = true) || rawState.equals("up", ignoreCase = true) -> "running"
+            rawState.contains("exit", ignoreCase = true) || rawState.contains("stop", ignoreCase = true) -> "stopped"
+            else -> rawState.lowercase()
+        }
+
+        val statusText = item.optString("status")
+            .ifBlank { item.optString("Status") }
+            .ifBlank { normalizedState }
+
+        return ContainerInfo(
+            id = id,
+            name = rawName.removePrefix("/"),
+            image = image,
+            state = normalizedState,
+            status = statusText
+        )
+    }
+
+    private fun extractLocalizedTitle(raw: Any?): String? {
+        return when (raw) {
+            is String -> raw.takeIf { it.isNotBlank() }
+            is JSONObject -> {
+                raw.optString("pt_br").takeIf { it.isNotBlank() }
+                    ?: raw.optString("pt_BR").takeIf { it.isNotBlank() }
+                    ?: raw.optString("en_us").takeIf { it.isNotBlank() }
+                    ?: raw.optString("en_US").takeIf { it.isNotBlank() }
+                    ?: raw.keys().asSequence().mapNotNull { k ->
+                        raw.optString(k).takeIf { it.isNotBlank() }
+                    }.firstOrNull()
+            }
+            else -> null
         }
     }
 
@@ -431,7 +595,7 @@ class ReCasaOsRepository {
         } catch (_: SocketTimeoutException) {
             if (Formatters.isPrivateLanHost(baseUrl)) {
                 ApiResult.Error(
-                    "Tempo esgotado ao alcançar ${Formatters.displayHost(baseUrl)}. Se estiver testando no emulador na nuvem, ele não acessa sua rede Wi-Fi local — instale o APK no celular na mesma rede ou use o endereço Tailscale/HTTPS."
+                    "Tempo esgotado ao alcançar ${Formatters.displayHost(baseUrl)}. Confirme se o celular está na mesma rede Wi-Fi ou se o Tailscale está ativo."
                 )
             } else {
                 ApiResult.Error("Tempo esgotado ao aguardar o servidor. Verifique se o endereço e o Tailscale estão ativos.")
@@ -439,7 +603,7 @@ class ReCasaOsRepository {
         } catch (_: ConnectException) {
             if (Formatters.isPrivateLanHost(baseUrl)) {
                 ApiResult.Error(
-                    "Não foi possível alcançar ${Formatters.displayHost(baseUrl)} daqui. No emulador na nuvem não há acesso ao Wi-Fi local — teste instalando o APK no seu celular ou usando Tailscale/HTTPS."
+                    "Não foi possível alcançar ${Formatters.displayHost(baseUrl)}. Confirme o Wi-Fi local ou o Tailscale."
                 )
             } else {
                 ApiResult.Error("Não foi possível alcançar o endereço e a porta informados.")
@@ -460,7 +624,7 @@ class ReCasaOsRepository {
             401, 403 -> "Usuário ou senha recusados pelo servidor (HTTP $code)."
             404 -> when (context) {
                 "metrics" -> "Endpoint de métricas não encontrado (HTTP 404)."
-                "containers" -> "Endpoint de containers não encontrado (HTTP 404)."
+                "containers" -> "Endpoint de apps/containers não encontrado (HTTP 404)."
                 else -> "Recurso não encontrado no servidor (HTTP 404)."
             }
             502, 503 -> "Servidor respondeu, mas houve falha na comunicação com o Docker (HTTP $code)."

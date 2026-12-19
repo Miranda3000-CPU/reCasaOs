@@ -8,18 +8,22 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Dns
@@ -58,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -115,6 +120,8 @@ private fun ReCasaOsApp(viewModel: ControlCenterViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var currentTab by rememberSaveable { mutableStateOf(AppDestination.DASHBOARD) }
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
 
     // Polling ciente do ciclo de vida (pausa automaticamente em segundo plano)
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
@@ -146,11 +153,11 @@ private fun ReCasaOsApp(viewModel: ControlCenterViewModel) {
         return
     }
 
-    // Exige servidor real desde o início quando nenhum servidor está salvo
+    // Usa WindowInsets.systemBars no Scaffold + imePadding único no conteúdo (evita salto duplo do teclado)
     if (state.servers.isEmpty()) {
         Scaffold(
             containerColor = GraphiteBg,
-            contentWindowInsets = WindowInsets.safeDrawing,
+            contentWindowInsets = WindowInsets.systemBars,
             snackbarHost = {
                 SnackbarHost(snackbarHostState) { data ->
                     Snackbar(
@@ -202,7 +209,7 @@ private fun ReCasaOsApp(viewModel: ControlCenterViewModel) {
 
         Scaffold(
             containerColor = GraphiteBg,
-            contentWindowInsets = WindowInsets.safeDrawing,
+            contentWindowInsets = WindowInsets.systemBars,
             snackbarHost = {
                 SnackbarHost(snackbarHostState) { data ->
                     Snackbar(
@@ -214,40 +221,47 @@ private fun ReCasaOsApp(viewModel: ControlCenterViewModel) {
             },
             bottomBar = {
                 if (!useRail) {
-                    Surface(color = GraphiteSurface) {
-                        Box {
-                            HorizontalDivider(color = GraphiteBorder)
-                            NavigationBar(
-                                containerColor = GraphiteSurface,
-                                tonalElevation = 0.dp
-                            ) {
-                                AppDestination.entries.forEach { dest ->
-                                    val selected = currentTab == dest
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { currentTab = dest },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                contentDescription = stringResource(dest.labelRes)
-                                            )
-                                        },
-                                        label = {
-                                            Text(
-                                                text = stringResource(dest.labelRes),
-                                                maxLines = 1,
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = ElectricBlue,
-                                            selectedTextColor = ElectricBlue,
-                                            indicatorColor = ElectricBlueSoft,
-                                            unselectedIconColor = TextSecondary,
-                                            unselectedTextColor = TextSecondary
-                                        ),
-                                        modifier = Modifier.testTag("nav_${dest.route}")
-                                    )
+                    // Oculta a barra inferior enquanto o teclado está aberto para não empurrar a lista
+                    AnimatedVisibility(
+                        visible = !isImeVisible,
+                        enter = expandVertically(tween(150)),
+                        exit = shrinkVertically(tween(150))
+                    ) {
+                        Surface(color = GraphiteSurface) {
+                            Box {
+                                HorizontalDivider(color = GraphiteBorder)
+                                NavigationBar(
+                                    containerColor = GraphiteSurface,
+                                    tonalElevation = 0.dp
+                                ) {
+                                    AppDestination.entries.forEach { dest ->
+                                        val selected = currentTab == dest
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { currentTab = dest },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                    contentDescription = stringResource(dest.labelRes)
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = stringResource(dest.labelRes),
+                                                    maxLines = 1,
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = ElectricBlue,
+                                                selectedTextColor = ElectricBlue,
+                                                indicatorColor = ElectricBlueSoft,
+                                                unselectedIconColor = TextSecondary,
+                                                unselectedTextColor = TextSecondary
+                                            ),
+                                            modifier = Modifier.testTag("nav_${dest.route}")
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -259,6 +273,7 @@ private fun ReCasaOsApp(viewModel: ControlCenterViewModel) {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .imePadding()
             ) {
                 if (useRail) {
                     NavigationRail(

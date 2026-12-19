@@ -8,6 +8,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -57,12 +60,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -95,139 +102,151 @@ fun OnboardingScreen(
     var url by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(GraphiteBg)
             .imePadding()
+            .verticalScroll(rememberScrollState())
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {
+                focusManager.clearFocus()
+                keyboard?.hide()
+            },
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .fillMaxWidth()
+                .height(168.dp)
         ) {
+            Image(
+                painter = painterResource(id = R.drawable.img_server_hero_1797697879705),
+                contentDescription = "Ilustração do servidor ReCasaOS",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(210.dp)
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_server_hero_1797697879705),
-                    contentDescription = "Ilustração do servidor ReCasaOS",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    GraphiteBg.copy(alpha = 0.55f),
-                                    GraphiteBg
-                                )
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                GraphiteBg.copy(alpha = 0.55f),
+                                GraphiteBg
                             )
                         )
-                )
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.displaySmall,
-                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        text = stringResource(R.string.app_subtitle),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ElectricBlue
-                    )
-                }
-            }
-
+            )
             Column(
                 modifier = Modifier
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .align(Alignment.BottomStart)
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
                 Text(
-                    text = stringResource(R.string.welcome_title),
-                    style = MaterialTheme.typography.headlineSmall,
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.displaySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = stringResource(R.string.welcome_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary
+                    text = stringResource(R.string.app_subtitle),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ElectricBlue
                 )
-
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    border = BorderStroke(1.dp, GraphiteBorder),
-                    shape = RoundedCornerShape(18.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        TwoStepServerForm(
-                            name = name,
-                            onNameChange = { name = it },
-                            url = url,
-                            onUrlChange = {
-                                url = it
-                                if (addressCheck !is AddressCheckState.Idle) onResetForm()
-                            },
-                            username = username,
-                            onUsernameChange = {
-                                username = it
-                                if (loginAttempt is LoginAttemptState.Failed) onResetLoginError()
-                            },
-                            password = password,
-                            onPasswordChange = {
-                                password = it
-                                if (loginAttempt is LoginAttemptState.Failed) onResetLoginError()
-                            },
-                            isEditing = false,
-                            addressCheck = addressCheck,
-                            loginAttempt = loginAttempt,
-                            onCheckAddress = { onCheckAddress(url) },
-                            onChangeAddress = onResetForm,
-                            onSubmitLogin = { onLoginAndConnect(name, url, username, password) },
-                            submitLabel = stringResource(R.string.action_connect_save)
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Shield,
-                        contentDescription = null,
-                        tint = ElectricBlue,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.security_footer),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextTertiary
-                    )
-                }
-
-                Spacer(Modifier.height(16.dp))
             }
+        }
+
+        Column(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.welcome_title),
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = stringResource(R.string.welcome_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary
+            )
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, GraphiteBorder),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TwoStepServerForm(
+                        name = name,
+                        onNameChange = { name = it },
+                        url = url,
+                        onUrlChange = {
+                            url = it
+                            if (addressCheck !is AddressCheckState.Idle) onResetForm()
+                        },
+                        username = username,
+                        onUsernameChange = {
+                            username = it
+                            if (loginAttempt is LoginAttemptState.Failed) onResetLoginError()
+                        },
+                        password = password,
+                        onPasswordChange = {
+                            password = it
+                            if (loginAttempt is LoginAttemptState.Failed) onResetLoginError()
+                        },
+                        isEditing = false,
+                        addressCheck = addressCheck,
+                        loginAttempt = loginAttempt,
+                        onCheckAddress = {
+                            focusManager.clearFocus()
+                            keyboard?.hide()
+                            onCheckAddress(url)
+                        },
+                        onChangeAddress = onResetForm,
+                        onSubmitLogin = {
+                            focusManager.clearFocus()
+                            keyboard?.hide()
+                            onLoginAndConnect(name, url, username, password)
+                        },
+                        submitLabel = stringResource(R.string.action_connect_save)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Shield,
+                    contentDescription = null,
+                    tint = ElectricBlue,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.security_footer),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextTertiary
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
@@ -251,6 +270,9 @@ fun TwoStepServerForm(
     submitLabel: String
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = GraphiteCard,
         unfocusedContainerColor = GraphiteCard,
@@ -259,7 +281,6 @@ fun TwoStepServerForm(
     )
     val isReachable = addressCheck is AddressCheckState.Reachable || isEditing
 
-    // Etapa 1: Endereço do servidor
     Text(
         text = stringResource(R.string.step_1_address),
         style = MaterialTheme.typography.labelMedium,
@@ -273,6 +294,10 @@ fun TwoStepServerForm(
         placeholder = { Text(stringResource(R.string.field_server_name_hint)) },
         leadingIcon = { Icon(Icons.Outlined.Label, contentDescription = null, tint = TextSecondary) },
         singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+        keyboardActions = KeyboardActions(
+            onNext = { focusManager.moveFocus(FocusDirection.Down) }
+        ),
         shape = RoundedCornerShape(12.dp),
         colors = fieldColors,
         modifier = Modifier
@@ -288,7 +313,18 @@ fun TwoStepServerForm(
         placeholder = { Text(stringResource(R.string.field_server_url_hint)) },
         leadingIcon = { Icon(Icons.Outlined.Dns, contentDescription = null, tint = TextSecondary) },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Uri,
+            imeAction = if (isReachable) ImeAction.Next else ImeAction.Done
+        ),
+        keyboardActions = KeyboardActions(
+            onNext = { focusManager.moveFocus(FocusDirection.Down) },
+            onDone = {
+                focusManager.clearFocus()
+                keyboard?.hide()
+                if (!isReachable) onCheckAddress()
+            }
+        ),
         shape = RoundedCornerShape(12.dp),
         colors = fieldColors,
         modifier = Modifier
@@ -314,7 +350,6 @@ fun TwoStepServerForm(
         }
     }
 
-    // Erro de alcance
     if (addressCheck is AddressCheckState.Unreachable) {
         Surface(
             color = RoseSoft,
@@ -342,10 +377,13 @@ fun TwoStepServerForm(
         }
     }
 
-    // Botão Verificar endereço enquanto não alcançado
     if (!isReachable) {
         Button(
-            onClick = onCheckAddress,
+            onClick = {
+                focusManager.clearFocus()
+                keyboard?.hide()
+                onCheckAddress()
+            },
             enabled = addressCheck !is AddressCheckState.Checking,
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
@@ -377,7 +415,6 @@ fun TwoStepServerForm(
         }
     }
 
-    // Banner de sucesso do passo 1
     if (addressCheck is AddressCheckState.Reachable) {
         Surface(
             color = EmeraldSoft,
@@ -411,7 +448,6 @@ fun TwoStepServerForm(
         }
     }
 
-    // Etapa 2: Usuário e Senha (exibida somente quando alcançável ou em edição)
     AnimatedVisibility(
         visible = isReachable,
         enter = expandVertically() + fadeIn(),
@@ -435,6 +471,10 @@ fun TwoStepServerForm(
                 placeholder = { Text(stringResource(R.string.field_username_hint)) },
                 leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null, tint = TextSecondary) },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                ),
                 shape = RoundedCornerShape(12.dp),
                 colors = fieldColors,
                 modifier = Modifier
@@ -468,7 +508,17 @@ fun TwoStepServerForm(
                     }
                 },
                 visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        focusManager.clearFocus()
+                        keyboard?.hide()
+                        onSubmitLogin()
+                    }
+                ),
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 colors = fieldColors,
@@ -505,7 +555,11 @@ fun TwoStepServerForm(
             }
 
             Button(
-                onClick = onSubmitLogin,
+                onClick = {
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    onSubmitLogin()
+                },
                 enabled = loginAttempt !is LoginAttemptState.Authenticating,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
