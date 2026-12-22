@@ -100,8 +100,8 @@ Built with clean **MVVM** architecture and modern Android libraries:
 
 ### Build APK from CLI
 ```bash
-git clone https://github.com/Miranda3000-CPU/ReCasaOS-Client.git
-cd ReCasaOS-Client
+git clone https://github.com/Miranda3000-CPU/reCasaOs.git
+cd reCasaOs
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
