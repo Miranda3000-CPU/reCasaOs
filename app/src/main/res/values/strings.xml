@@ -243,4 +243,9 @@
     <string name="credits_disclaimer">Independent and unofficial Android client. ReCasaOS and CasaOS belong to their respective maintainers and communities.</string>
     <string name="credits_open_link_error">No browser app available to open this link.</string>
     <string name="cd_open_external_link">Open external link</string>
+    <string name="two_factor_title">Two-factor authentication</string>
+    <string name="two_factor_body">Enter the 6-digit code from your authenticator app, or a recovery code.</string>
+    <string name="two_factor_code_label">2FA or recovery code</string>
+    <string name="two_factor_submit">Verify and connect</string>
+    <string name="storage_smart_unavailable">S.M.A.R.T. unavailable</string>
 </resources>

@@ -1,0 +1,1 @@
+Primeira versão no F-Droid: telemetria, diagnósticos de armazenamento e S.M.A.R.T., controle de contêineres, edição de Compose, logs, login com 2FA e renovação automática de token.

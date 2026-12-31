@@ -1,0 +1,1 @@
+First F-Droid release: telemetry, storage and S.M.A.R.T. diagnostics, container control, Compose editing, logs, 2FA sign-in and automatic token refresh.
