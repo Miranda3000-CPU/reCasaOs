@@ -67,11 +67,11 @@ ReCasaOS Client automatically detects compatible **CasaOS v2**, **CasaOS v1**, a
 | Authentication | `POST /v1/users/login`, `POST /api/auth/login` (Bearer token + Basic fallback) |
 | System Metrics | `GET /v1/sys/utilization`, `GET /api/metrics` |
 | Disks & S.M.A.R.T. | `GET /v1/disks`, `GET /api/disks` |
-| Mounted Volumes | `GET /v1/storage`, `GET /v2/local_storage/mount` |
+| Mounted Volumes | `GET /v1/storage?system=show` (volumes are each disk's `children`; `system=show` includes the system disk), `GET /v2/local_storage/mount` |
 | Containers / Apps | `GET /v2/app_management/web/appgrid`, `GET /v2/app_management/compose`, `GET /v1/container`, `GET /v1/apps`, `GET /api/containers` |
 | Container Actions | `PUT /v2/app_management/compose/{id}/status`, `PUT /v1/container/{id}/state`, `POST /api/containers/{id}/{action}` |
 | Compose YAML | `GET / PUT /v2/app_management/compose/{id}` (`application/yaml`), `GET / PUT /api/compose/{id}` |
-| Logs | `GET /v2/app_management/compose/{id}/logs`, `GET /v1/container/{id}/logs`, `GET /api/containers/{id}/logs` |
+| Logs | `GET /v2/app_management/compose/{id}/logs?lines=150`, `GET /v1/container/{id}/logs`, `GET /api/containers/{id}/logs` |
 
 > **Tip**: Some servers require `smartmontools` installed on the host OS for full S.M.A.R.T. health and disk temperature reporting.
 

@@ -243,4 +243,9 @@
     <string name="credits_disclaimer">Aplicativo cliente independente e não oficial. ReCasaOS e CasaOS pertencem aos seus respectivos mantenedores e comunidades.</string>
     <string name="credits_open_link_error">Nenhum navegador disponível para abrir o link.</string>
     <string name="cd_open_external_link">Abrir link externo</string>
+    <string name="two_factor_title">Autenticação em duas etapas</string>
+    <string name="two_factor_body">Digite o código de 6 dígitos do aplicativo autenticador ou um código de recuperação.</string>
+    <string name="two_factor_code_label">Código 2FA ou de recuperação</string>
+    <string name="two_factor_submit">Verificar e conectar</string>
+    <string name="storage_smart_unavailable">S.M.A.R.T. indisponível</string>
 </resources>

@@ -1,0 +1,7 @@
+O ReCasaOS Client é um cliente Android nativo e independente para servidores domésticos ReCasaOS e CasaOS.
+
+Monitore telemetria de CPU, memória e disco em tempo real, inspecione discos físicos, volumes montados e saúde S.M.A.R.T., gerencie contêineres Docker e stacks Compose, acompanhe logs e edite arquivos docker-compose.yml direto do celular.
+
+Conecte pela rede local, Tailscale, WireGuard ou HTTPS. Suporta vários perfis de servidor, autenticação em duas etapas e renovação automática de sessão. Credenciais e tokens são criptografados no aparelho com o Android Keystore. Sem analytics, sem rastreamento, sem backend na nuvem: seus dados ficam entre o celular e o seu servidor.
+
+Este é um cliente independente, sem afiliação com os projetos ReCasaOS ou CasaOS.

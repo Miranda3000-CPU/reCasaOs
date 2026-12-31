@@ -1,0 +1,26 @@
+Categories:
+  - System
+License: MIT
+AuthorName: Jeiel Miranda
+SourceCode: https://github.com/Miranda3000-CPU/reCasaOs
+IssueTracker: https://github.com/Miranda3000-CPU/reCasaOs/issues
+Changelog: https://github.com/Miranda3000-CPU/reCasaOs/releases
+
+AutoName: ReCasaOS Client
+
+RepoType: git
+Repo: https://github.com/Miranda3000-CPU/reCasaOs.git
+
+Builds:
+  - versionName: '1.0'
+    versionCode: 1
+    # TODO: substituir pelo hash completo do commit da tag v1.0 antes de abrir o MR no fdroiddata
+    commit: 0000000000000000000000000000000000000000
+    subdir: app
+    gradle:
+      - yes
+
+AutoUpdateMode: Version v%v
+UpdateCheckMode: Tags
+CurrentVersion: '1.0'
+CurrentVersionCode: 1
